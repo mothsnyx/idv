@@ -1357,6 +1357,104 @@ async def refresh_roster(roles=None):
     return " ".join(errors) or None
 
 
+# ==================== SHOP POSTS ====================
+
+SHOP_PART_LIMIT = 3500   # characters per shop message (Discord allows 4096 per embed)
+_shop_lock = asyncio.Lock()
+
+
+def build_shop_embeds(shop):
+    """A shop as one or more embeds: items grouped by currency, cheapest first."""
+    items = db.get_shop_items(shop['id'])
+    sections = []  # (currency name, [item lines])
+    for key, currency in CURRENCIES.items():
+        lines = []
+        for name, price, _description, currency_type in items:
+            if (currency_type if currency_type in CURRENCIES else 'main') != key:
+                continue
+            lines.append(f"{INDENT}﹒**{name}**　{amount_text(key, price, bold=False)}")
+        if lines:
+            sections.append((currency['name'], lines))
+
+    # Split into parts that fit into one embed each; a long section continues in the next part
+    intro = (shop['intro'] or '').strip()
+    parts, current, size = [], ([intro] if intro else []), len(intro)
+    for label, lines in sections:
+        chunk = []
+        for line in lines:
+            if chunk and size + len(line) > SHOP_PART_LIMIT:
+                current.append(section(label, "\n".join(chunk)))
+                parts.append(current)
+                current, chunk, size = [], [], 0
+            chunk.append(line)
+            size += len(line) + 1
+        current.append(section(label, "\n".join(chunk)))
+        size += len(label) + 4
+    if not items:
+        current.append("The shop is empty right now.")
+    parts.append(current)
+
+    embeds = []
+    for index, blocks in enumerate(parts):
+        if index == 0:
+            embeds.append(make_embed(EMOJI.get('shop', '🛒'), shop['name'] or "Shop", *blocks))
+        else:
+            embeds.append(discord.Embed(description=body(*blocks), color=COLOR_DEFAULT))
+    embeds[-1].set_footer(text=f"Buy with /buy · {len(items)} item{'s' if len(items) != 1 else ''}")
+    return embeds
+
+
+async def delete_messages(channel_id, message_ids):
+    """Delete messages of a channel/post, ignoring ones that are already gone."""
+    channel = await resolve_channel(int(channel_id)) if str(channel_id or '').isdigit() else None
+    if not channel:
+        return
+    for message_id in message_ids:
+        try:
+            await channel.get_partial_message(int(message_id)).delete()
+        except discord.HTTPException:
+            pass
+
+
+async def _refresh_one_shop(shop):
+    """Update one shop's post. Returns an error text, or None (also when the shop has no post)."""
+    post_id = (shop['post_id'] or '').strip()
+    if not post_id.isdigit():
+        return None
+    channel, error = await _open_roster_post(int(post_id))
+    if error:
+        return error
+    embeds = build_shop_embeds(shop)
+    stored = [i for i in (shop['message_ids'] or '').split(',') if i]
+    if len(stored) == len(embeds):
+        try:
+            for message_id, embed in zip(stored, embeds):
+                await channel.get_partial_message(int(message_id)).edit(content=None, embed=embed)
+            return None
+        except discord.NotFound:
+            pass  # a message was deleted or the post changed: post everything again
+    await delete_messages(post_id, stored)
+    new_ids = [(await channel.send(embed=embed)).id for embed in embeds]
+    db.set_shop_messages(shop['id'], new_ids)
+    return None
+
+
+async def refresh_shops(shop_ids=None):
+    """Update the shop posts in Discord (default: all). Returns an error text, or None."""
+    errors = []
+    async with _shop_lock:
+        for shop in db.get_shops():
+            if shop_ids is not None and shop['id'] not in shop_ids:
+                continue
+            try:
+                error = await _refresh_one_shop(shop)
+            except discord.HTTPException as e:
+                error = str(e)
+            if error:
+                errors.append(f"{shop['name']}: {error}")
+    return " ".join(errors) or None
+
+
 def schedule_roster_refresh():
     """Update the roster in the background so commands and buttons answer immediately."""
     async def runner():
@@ -2143,6 +2241,31 @@ def api_refresh_roster():
         error = run_on_bot(refresh_roster(roles), timeout=60)
         if error:
             return jsonify({'status': 'error', 'message': error}), 400
+        return jsonify({'status': 'success'}), 200
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+
+@api.route('/refresh_shops', methods=['POST'])
+def api_refresh_shops():
+    """Called by the dashboard after every shop change. Optional JSON {"shop_ids": [1, 2]}."""
+    try:
+        ids = (request.get_json(silent=True) or {}).get('shop_ids')
+        shop_ids = {int(i) for i in ids if str(i).isdigit()} if ids is not None else None
+        error = run_on_bot(refresh_shops(shop_ids), timeout=60)
+        if error:
+            return jsonify({'status': 'error', 'message': error}), 400
+        return jsonify({'status': 'success'}), 200
+    except Exception as e:
+        return jsonify({'status': 'error', 'message': str(e)}), 500
+
+
+@api.route('/delete_messages', methods=['POST'])
+def api_delete_messages():
+    """Delete bot messages, e.g. the post of a shop that was removed or moved."""
+    try:
+        data = request.get_json(silent=True) or {}
+        run_on_bot(delete_messages(data.get('channel_id'), data.get('message_ids') or []), timeout=30)
         return jsonify({'status': 'success'}), 200
     except Exception as e:
         return jsonify({'status': 'error', 'message': str(e)}), 500

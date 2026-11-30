@@ -6,6 +6,79 @@
 <h1><i class="bi bi-shop"></i> Shop</h1>
 <p class="lead">Items characters can buy with <code>/buy</code>. Each item costs either {{ currencies['main']['name'] }} or {{ currencies['premium']['name'] }}.</p>
 
+<!-- Shops: each one is posted in its own channel / forum post and updated automatically -->
+<div class="card mb-4">
+    <div class="card-header"><i class="bi bi-shop-window"></i> Shops ({{ shops|length }})</div>
+    <div class="card-body">
+        <p class="text-muted small">
+            Each shop is shown as an embed in its own channel or forum post, and updates automatically when you add, edit or delete one of its items.
+            <code>/buy</code> works for the items of every shop.
+        </p>
+        <div class="table-responsive">
+            <table class="table table-dark table-sm align-middle">
+                <thead><tr><th>Name</th><th>Channel / post ID</th><th>Items</th><th class="text-end"></th></tr></thead>
+                <tbody>
+                    {% for s in shops %}
+                    <tr>
+                        <td><strong>{{ s.name }}</strong>{% if s.intro %}<br><small class="text-muted">{{ s.intro|truncate(80) }}</small>{% endif %}</td>
+                        <td>{% if s.post_id %}<code>{{ s.post_id }}</code>{% else %}<span class="text-warning">not posted yet</span>{% endif %}</td>
+                        <td>{{ counts.get(s.id, 0) }}</td>
+                        <td class="text-end text-nowrap">
+                            <form method="POST" action="{{ url_for('send_shop', shop_id=s.id) }}" style="display:inline;">
+                                <button class="btn btn-sm btn-outline-info" title="Update the post in Discord now"><i class="bi bi-send"></i> Send</button>
+                            </form>
+                            <button class="btn btn-sm btn-outline-primary" data-bs-toggle="modal" data-bs-target="#shopModal{{ s.id }}" title="Edit"><i class="bi bi-pencil"></i></button>
+                            <form method="POST" action="{{ url_for('delete_shop', shop_id=s.id) }}" style="display:inline;"
+                                  onsubmit="return confirm('Delete this shop, its {{ counts.get(s.id, 0) }} item(s) and its post in Discord? Items characters already own stay in their inventories.');">
+                                <button class="btn btn-sm btn-outline-danger" title="Delete shop"><i class="bi bi-trash"></i></button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="text-muted">No shops yet. Add one below.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        <form method="POST" action="{{ url_for('save_shop') }}" class="mt-2">
+            <div class="row g-2">
+                <div class="col-md-3"><input type="text" name="shop_name" class="form-control" placeholder="Shop name, e.g. Furniture" required></div>
+                <div class="col-md-3"><input type="text" name="post_id" class="form-control" inputmode="numeric" pattern="[0-9]+" placeholder="Channel / post ID (optional)"></div>
+                <div class="col-md-4"><input type="text" name="intro" class="form-control" placeholder="Intro text above the items (optional)"></div>
+                <div class="col-md-2"><button class="btn btn-primary w-100" type="submit"><i class="bi bi-plus"></i> Add shop</button></div>
+            </div>
+        </form>
+    </div>
+</div>
+
+{% for s in shops %}
+<div class="modal fade" id="shopModal{{ s.id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title">Edit shop</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="{{ url_for('save_shop', shop_id=s.id) }}">
+                <div class="modal-body">
+                    <div class="mb-3"><label class="form-label">Name (embed title)</label><input type="text" name="shop_name" class="form-control" value="{{ s.name }}" required></div>
+                    <div class="mb-3">
+                        <label class="form-label">Channel / forum post ID</label>
+                        <input type="text" name="post_id" class="form-control" inputmode="numeric" pattern="[0-9]+" value="{{ s.post_id or '' }}">
+                        <small class="text-muted">Changing it removes the old post and sends the shop to the new place.</small>
+                    </div>
+                    <div class="mb-3"><label class="form-label">Intro text <small class="text-muted">(optional)</small></label><textarea name="intro" class="form-control" rows="3">{{ s.intro or '' }}</textarea></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary">Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endfor %}
+
 <div class="card mb-4">
     <div class="card-header">
         Add New Shop Item
@@ -13,6 +86,12 @@
     <div class="card-body">
         <form method="POST" action="/shop/add">
             <div class="row g-3">
+                <div class="col-md-12">
+                    <select name="shop_id" class="form-select" required>
+                        <option value="">In which shop?</option>
+                        {% for s in shops %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+                    </select>
+                </div>
                 <div class="col-md-3">
                     <input type="text" name="name" class="form-control" placeholder="Item Name" required>
                 </div>
@@ -33,10 +112,7 @@
                         {% endfor %}
                     </select>
                 </div>
-                <div class="col-md-2">
-                    <input type="text" name="description" class="form-control" placeholder="Description">
-                </div>
-                <div class="col-md-1">
+                <div class="col-md-3">
                     <button type="submit" class="btn btn-primary w-100">
                         <i class="bi bi-plus"></i> Add
                     </button>
@@ -59,7 +135,7 @@
                         <option value="id">Sort: ID</option>
                         <option value="name">Sort: Name</option>
                         <option value="price">Sort: Price</option>
-                        <option value="category">Sort: Category</option>
+                        <option value="category">Sort: Shop</option>
                     </select>
                     <select id="items-per-page" class="form-select form-select-sm" style="width: auto;">
                         <option value="10">10/page</option>
@@ -79,8 +155,7 @@
                         <th>ID</th>
                         <th>Item Name</th>
                         <th>Price</th>
-                        <th>Category</th>
-                        <th>Description</th>
+                        <th>Shop</th>
                         <th class="text-end">Actions</th>
                     </tr>
                 </thead>
@@ -100,14 +175,11 @@
                             {% endif %}
                         </td>
                         <td>
-                            {% if item[4] %}
-                                <span class="badge bg-info">{{ item[4] }}</span>
+                            {% if shop_names.get(item[6]) %}
+                                <span class="badge bg-info">{{ shop_names[item[6]] }}</span>
                             {% else %}
-                                <span class="badge bg-secondary">Miscellaneous</span>
+                                <span class="badge bg-secondary" title="Not shown in any shop post (can still be bought)">no shop</span>
                             {% endif %}
-                        </td>
-                        <td>
-                            <span id="item-desc-{{ item[0] }}">{{ item[3] or 'N/A' }}</span>
                         </td>
                         <td class="text-end">
                             <button class="btn btn-sm btn-warning" data-bs-toggle="modal" data-bs-target="#editModal{{ item[0] }}">
@@ -132,6 +204,12 @@
                                 <form method="POST" action="/shop/edit/{{ item[0] }}">
                                     <div class="modal-body">
                                         <div class="mb-3">
+                                            <label class="form-label">Shop</label>
+                                            <select name="shop_id" class="form-select" required>
+                                                {% for s in shops %}<option value="{{ s.id }}" {% if item[6] == s.id %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+                                            </select>
+                                        </div>
+                                        <div class="mb-3">
                                             <label class="form-label">Item Name</label>
                                             <input type="text" name="name" class="form-control" value="{{ item[1] }}" required>
                                         </div>
@@ -154,10 +232,6 @@
                                                 <option value="{{ c }}" {% if item[4] == c or (not item[4] and c == 'Miscellaneous') %}selected{% endif %}>{{ c }}</option>
                                                 {% endfor %}
                                             </select>
-                                        </div>
-                                        <div class="mb-3">
-                                            <label class="form-label">Description</label>
-                                            <input type="text" name="description" class="form-control" value="{{ item[3] or '' }}">
                                         </div>
                                     </div>
                                     <div class="modal-footer">

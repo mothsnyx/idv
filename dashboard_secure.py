@@ -360,18 +360,40 @@ def _shop_form():
     currency = request.form.get('currency_type', 'main')
     if currency not in config.CURRENCIES:
         currency = 'main'
+    shop_id = request.form.get('shop_id') or ''
     return (db.normalise(request.form.get('name')),
             form_int('price', 0),
             request.form.get('description') or None,
             db.normalise_category(request.form.get('category')),
-            currency)
+            currency,
+            int(shop_id) if shop_id.isdigit() else None)
+
+
+def _item_shop(item_id):
+    rows = query("SELECT shop_id FROM shop_items WHERE id = ?", (item_id,))
+    return rows[0][0] if rows else None
+
+
+def refresh_shops_in_discord(*shop_ids):
+    """Ask the bot to update these shops' posts (none given: all). Problems only produce a warning."""
+    ids = [i for i in shop_ids if i]
+    try:
+        response = bot_api('refresh_shops', timeout=60, json={'shop_ids': ids} if shop_ids else {})
+        if response.status_code != 200:
+            flash(f"Saved, but the shop post in Discord wasn't updated: {response.json().get('message')}", 'warning')
+    except Exception as e:
+        flash(f"Saved, but the shop post in Discord wasn't updated (is the bot running?): {e}", 'warning')
 
 
 @app.route('/shop')
 @login_required
 def shop():
-    items = query("SELECT id, item_name, price, description, category, currency_type FROM shop_items ORDER BY price")
-    return render_template('shop.html', items=items)
+    items = query("SELECT id, item_name, price, description, category, currency_type, shop_id FROM shop_items "
+                  "ORDER BY price")
+    shops = db.get_shops()
+    counts = {s['id']: sum(1 for i in items if i[6] == s['id']) for s in shops}
+    return render_template('shop.html', items=items, shops=shops, shop_names={s['id']: s['name'] for s in shops},
+                           counts=counts)
 
 
 @app.route('/shop/add', methods=['POST'])
@@ -380,9 +402,10 @@ def add_shop_item():
     if request.form.get('name') and request.form.get('price'):
         try:
             values = _shop_form()
-            execute("INSERT INTO shop_items (item_name, price, description, category, currency_type) "
-                    "VALUES (?, ?, ?, ?, ?)", values)
+            execute("INSERT INTO shop_items (item_name, price, description, category, currency_type, shop_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?)", values)
             flash(f'Item "{values[0]}" added to the shop!', 'success')
+            refresh_shops_in_discord(values[5])
         except Exception as e:
             flash(f'Error: {e}', 'danger')
     return redirect(url_for('shop'))
@@ -393,12 +416,14 @@ def add_shop_item():
 def edit_shop_item(item_id):
     if request.form.get('name') and request.form.get('price'):
         try:
+            old_shop = _item_shop(item_id)
             values = _shop_form()
             rename_in_inventories(
                 "shop_items", item_id, values[0],
-                "UPDATE shop_items SET item_name = ?, price = ?, description = ?, category = ?, currency_type = ? "
-                "WHERE id = ?", values + (item_id,))
+                "UPDATE shop_items SET item_name = ?, price = ?, description = ?, category = ?, currency_type = ?, "
+                "shop_id = ? WHERE id = ?", values + (item_id,))
             flash('Shop item updated!', 'success')
+            refresh_shops_in_discord(old_shop, values[5])  # both, in case it moved to another shop
         except Exception as e:
             flash(f'Error: {e}', 'danger')
     return redirect(url_for('shop'))
@@ -408,10 +433,72 @@ def edit_shop_item(item_id):
 @login_required
 def delete_shop_item(item_id):
     try:
+        old_shop = _item_shop(item_id)
         execute("DELETE FROM shop_items WHERE id = ?", (item_id,))
         flash('Shop item deleted!', 'success')
+        refresh_shops_in_discord(old_shop)
     except Exception as e:
         flash(f'Error: {e}', 'danger')
+    return redirect(url_for('shop'))
+
+
+# ---------- shops (each one has its own post in Discord) ----------
+
+@app.route('/shops/save', methods=['POST'])
+@app.route('/shops/save/<int:shop_id>', methods=['POST'])
+@login_required
+def save_shop(shop_id=None):
+    name = (request.form.get('shop_name') or '').strip()
+    post_id = (request.form.get('post_id') or '').strip()
+    intro = (request.form.get('intro') or '').strip() or None
+    if not name:
+        flash('Please give the shop a name!', 'danger')
+        return redirect(url_for('shop'))
+    if post_id and not post_id.isdigit():
+        flash('The channel / post ID must be a number (right-click it → Copy ID)!', 'danger')
+        return redirect(url_for('shop'))
+    old = db.get_shop(shop_id) if shop_id else None
+    if old and old['message_ids'] and (old['post_id'] or '') != post_id:
+        # Moved to another channel: remove the old post, it's sent again below
+        try:
+            bot_api('delete_messages', json={'channel_id': old['post_id'],
+                                              'message_ids': old['message_ids'].split(',')})
+        except Exception:
+            pass
+        db.set_shop_messages(shop_id, [])
+    shop_id = db.save_shop(shop_id, name, post_id or None, intro)
+    flash(f'Shop "{name}" saved!', 'success')
+    if post_id:
+        refresh_shops_in_discord(shop_id)
+    return redirect(url_for('shop'))
+
+
+@app.route('/shops/send/<int:shop_id>', methods=['POST'])
+@login_required
+def send_shop(shop_id):
+    shop_row = db.get_shop(shop_id)
+    if not shop_row or not shop_row['post_id']:
+        flash('Set a channel / post ID for this shop first!', 'danger')
+    else:
+        refresh_shops_in_discord(shop_id)
+        flash(f'Shop "{shop_row["name"]}" sent to Discord.', 'info')
+    return redirect(url_for('shop'))
+
+
+@app.route('/shops/delete/<int:shop_id>', methods=['POST'])
+@login_required
+def delete_shop(shop_id):
+    removed = db.delete_shop(shop_id)
+    if not removed:
+        flash('Shop not found!', 'danger')
+        return redirect(url_for('shop'))
+    if removed['message_ids']:
+        try:
+            bot_api('delete_messages', json={'channel_id': removed['post_id'],
+                                              'message_ids': removed['message_ids'].split(',')})
+        except Exception as e:
+            flash(f"The shop's post in Discord couldn't be deleted (is the bot running?): {e}", 'warning')
+    flash(f'Shop "{removed["name"]}" and its items deleted.', 'success')
     return redirect(url_for('shop'))
 
 

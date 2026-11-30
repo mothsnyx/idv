@@ -120,6 +120,7 @@ CLOCK_TIMEZONES = {
     "US Mountain (Denver)": "America/Denver",
     "US Central (Chicago)": "America/Chicago",
     "US East (New York)": "America/New_York",
+    "Chile (Santiago)": "America/Santiago",
     "Brazil (São Paulo)": "America/Sao_Paulo",
     "UK (London)": "Europe/London",
     "Europe (Berlin/Paris)": "Europe/Berlin",
@@ -313,6 +314,7 @@ EMOJI = {
     "location": "<:misc:1575496423128965250>",
     "level_up": "<:lvlup:1575498795511455784>",
     "boost": "<:boost:1576853903729758228>",
+    "shop": "<:inv:1575499317668479158>",
     "Hunter": "<:misc:1575496423128965250>",
     "Survivor": "<:misc:1575496423128965250>",
 }

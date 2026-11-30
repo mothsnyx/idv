@@ -198,6 +198,16 @@ class Database:
                     category TEXT DEFAULT 'Miscellaneous',
                     currency_type TEXT DEFAULT 'main'
                 )''')
+            # Several shops, each with its own post in Discord; every item belongs to one shop
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS shops (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,                -- embed title, e.g. "General Store"
+                    post_id TEXT,                      -- channel or forum post the shop is shown in
+                    intro TEXT,                        -- optional text above the items
+                    message_ids TEXT                   -- the shop's messages in Discord, comma separated
+                )''')
+            self._ensure_columns(cursor, "shop_items", {"shop_id": "INTEGER"})
 
             cursor.execute('''
                 CREATE TABLE IF NOT EXISTS match_messages (
@@ -469,6 +479,10 @@ class Database:
                                    SEED_CN_MESSAGES)
             if is_empty("cn_anomalies") and is_empty("cn_items"):
                 self._seed_cn_examples(cursor)
+            # Before shops existed all items were in one shop: put them into a first shop
+            if is_empty("shops"):
+                cursor.execute("INSERT INTO shops (name) VALUES ('Shop')")
+                cursor.execute("UPDATE shop_items SET shop_id = ? WHERE shop_id IS NULL", (cursor.lastrowid,))
             conn.commit()
 
     @staticmethod
@@ -878,11 +892,60 @@ class Database:
 
     # ==================== SHOP ====================
 
-    def get_shop_items(self):
-        """[(item_name, price, description, currency_type)] sorted by price."""
+    def get_shop_items(self, shop_id=None):
+        """[(item_name, price, description, currency_type)] sorted by price (all, or of one shop)."""
         with self._conn() as conn:
+            if shop_id is None:
+                return conn.execute(
+                    "SELECT item_name, price, description, currency_type FROM shop_items ORDER BY price").fetchall()
             return conn.execute(
-                "SELECT item_name, price, description, currency_type FROM shop_items ORDER BY price").fetchall()
+                "SELECT item_name, price, description, currency_type FROM shop_items WHERE shop_id = ? "
+                "ORDER BY price, item_name", (shop_id,)).fetchall()
+
+    # ---------- shops (each with its own post in Discord) ----------
+
+    _SHOP_FIELDS = ("id", "name", "post_id", "intro", "message_ids")
+
+    def get_shops(self):
+        with self._conn() as conn:
+            rows = conn.execute("SELECT " + ", ".join(self._SHOP_FIELDS) + " FROM shops ORDER BY id").fetchall()
+        return [dict(zip(self._SHOP_FIELDS, r)) for r in rows]
+
+    def get_shop(self, shop_id):
+        with self._conn() as conn:
+            row = conn.execute("SELECT " + ", ".join(self._SHOP_FIELDS) + " FROM shops WHERE id = ?",
+                               (shop_id,)).fetchone()
+        return dict(zip(self._SHOP_FIELDS, row)) if row else None
+
+    @_serialize_writes
+    def save_shop(self, shop_id, name, post_id, intro):
+        """Create (shop_id None) or edit a shop. Returns the shop id."""
+        with self._conn() as conn:
+            if shop_id:
+                conn.execute("UPDATE shops SET name = ?, post_id = ?, intro = ? WHERE id = ?",
+                             (name, post_id, intro, shop_id))
+            else:
+                shop_id = conn.execute("INSERT INTO shops (name, post_id, intro) VALUES (?, ?, ?)",
+                                       (name, post_id, intro)).lastrowid
+            conn.commit()
+        return shop_id
+
+    @_serialize_writes
+    def set_shop_messages(self, shop_id, message_ids):
+        with self._conn() as conn:
+            conn.execute("UPDATE shops SET message_ids = ? WHERE id = ?", (",".join(map(str, message_ids)), shop_id))
+            conn.commit()
+
+    @_serialize_writes
+    def delete_shop(self, shop_id):
+        """Delete a shop and its items. Returns the removed shop (to delete its messages) or None."""
+        shop = self.get_shop(shop_id)
+        if shop:
+            with self._conn() as conn:
+                conn.execute("DELETE FROM shop_items WHERE shop_id = ?", (shop_id,))
+                conn.execute("DELETE FROM shops WHERE id = ?", (shop_id,))
+                conn.commit()
+        return shop
 
     @_serialize_writes
     def buy_items_with_quantity(self, name, item_quantities):
