@@ -96,6 +96,9 @@ MATCH_RESULT_TEXT = {
 # /matchreward: reward per escape/elimination -> (main, premium)
 MATCH_REWARD_PER_COUNT = (5000, 1)
 
+# /boostreward (admin): package for boosting the server -> (main, premium)
+BOOST_REWARD = (25000, 15)
+
 # ==================== STICKY MESSAGES ====================
 
 # Seconds of quiet in a channel before its sticky is moved back to the bottom
@@ -275,6 +278,7 @@ EMOJI = {
     "choose": "<:misc:1575496423128965250>",
     "location": "<:misc:1575496423128965250>",
     "level_up": "<:lvlup:1575498795511455784>",
+    "boost": "<:boost:1576853903729758228>",
     "Hunter": "<:misc:1575496423128965250>",
     "Survivor": "<:misc:1575496423128965250>",
 }

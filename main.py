@@ -476,6 +476,24 @@ async def remove_currency(interaction: discord.Interaction, name: str, currency:
     await interaction.response.send_message(embed=embed)
 
 
+@bot.tree.command(name="boostreward", description="[ADMIN] Give a character the server boost reward package")
+@app_commands.describe(name="Character name", booster="The member who boosted (optional, they get pinged)")
+async def boost_reward(interaction: discord.Interaction, name: str, booster: discord.Member = None):
+    if not await require_admin(interaction):
+        return
+    main_reward, premium_reward = config.BOOST_REWARD
+    success, message = db.add_rewards(name, main_reward, premium_reward)
+    if not success:
+        await interaction.response.send_message(embed=error_embed(message), ephemeral=True)
+        return
+    thanks = f"Thank you for boosting the server, {booster.mention}!" if booster else "Thank you for boosting the server!"
+    embed = make_embed(EMOJI.get('boost', '💎'), "Boost Reward",
+                       rewards_block(f"**{name}** received the boost reward package!",
+                                     [amount_text('main', main_reward), amount_text('premium', premium_reward)]),
+                       small(thanks))
+    await interaction.response.send_message(content=booster.mention if booster else None, embed=embed)
+
+
 @bot.tree.command(name="givecurrency", description="Give currency from your character to another character")
 @app_commands.describe(sender_name="Your character's name", currency="Currency type", amount="Amount to give",
                        receiver_name="The receiver's character name")
