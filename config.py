@@ -110,7 +110,7 @@ STICKY_DELAY_SECONDS = 5
 # Name of a clock channel. {clock} = clock face for that hour, {label} = name set on the dashboard,
 # {time} = the local time
 CLOCK_FORMAT = "{clock} {label} · {time}"
-CLOCK_TIME_FORMAT = "%H:%M"        # 24-hour "14:30"; use "%I:%M %p" for "02:30 PM"
+CLOCK_TIME_FORMAT = "%I:%M %p"     # 12-hour "2:30 PM"; use "%H:%M" for 24-hour "14:30"
 # Discord allows only 2 renames per channel every 10 minutes, so the time moves in steps of 10
 CLOCK_STEP_MINUTES = 10
 
