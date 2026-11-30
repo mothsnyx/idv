@@ -1238,7 +1238,8 @@ class Database:
         """Many entries at once.
 
         Anomalies: one per line "Name | danger 1-5"   (danger optional, default 2)
-        Classics:  one per line "Name | tier | sell value"  (tier B/A/S/EX, value optional)
+        Classics:  one per line "Name | tier | sell value | how common"
+                   (tier B/A/S/EX; value and how common optional, how common defaults to 10)
         Returns (added_count, skipped_messages).
         """
         added, skipped = 0, []
@@ -1261,7 +1262,9 @@ class Database:
                     continue
                 value = parts[2].replace(',', '').replace('.', '') if len(parts) > 2 else ''
                 value = int(value) if value.isdigit() else config.CN_TIERS[tier]['value']
-                ok, message = self.save_cn_item(None, parts[0], tier, value, 10, 'Collectibles', None, map_ids)
+                weight = parts[3] if len(parts) > 3 else ''
+                weight = int(weight) if weight.isdigit() and int(weight) > 0 else 10
+                ok, message = self.save_cn_item(None, parts[0], tier, value, weight, 'Collectibles', None, map_ids)
             if ok:
                 added += 1
             else:

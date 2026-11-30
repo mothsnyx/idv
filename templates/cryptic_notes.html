@@ -192,10 +192,11 @@ Anomalies and classics only appear on the maps that are ticked for them.</p>
                 <input type="hidden" name="anchor" value="#classics">
                 <input type="hidden" name="kind" value="item">
                 <p class="text-muted small mb-1">
-                    One per line: <code>Name | Tier | Sell value</code>. Tier is <code>B</code>, <code>A</code>, <code>S</code> or <code>EX</code>
+                    One per line: <code>Name | Tier | Sell value | How common</code>. Tier is <code>B</code>, <code>A</code>, <code>S</code> or <code>EX</code>
                     (or the full name, e.g. "S-Tier Classic"). Without a sell value, the tier's suggestion is used
                     ({% for key, t in tiers.items() %}{{ key }} = {{ t.value }}{% if not loop.last %}, {% endif %}{% endfor %}).
-                    You can change every price afterwards. All of them get the maps ticked below.
+                    "How common" compares items of the same tier (default 10): 20 is found twice as often as 10, 5 half as often.
+                    You can change everything afterwards. All of them get the maps ticked below.
                 </p>
                 <textarea name="lines" class="form-control mb-2" rows="6" placeholder="Pickaxe | B | 120&#10;Cursed Sapphire | S | 1450&#10;Golden Pocket Watch | EX | 3800" required></textarea>
                 <div class="d-flex flex-wrap gap-3 align-items-center">{{ map_checkboxes([], 'imp-item') }}
