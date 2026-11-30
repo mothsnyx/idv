@@ -105,6 +105,34 @@ BOOST_REWARD = (25000, 15)
 # (so a busy chat moves it once instead of after every message)
 STICKY_DELAY_SECONDS = 5
 
+# ==================== CLOCKS (voice channel names) ====================
+
+# Name of a clock channel. {clock} = clock face for that hour, {label} = name set on the dashboard,
+# {time} = the local time
+CLOCK_FORMAT = "{clock} {label} · {time}"
+CLOCK_TIME_FORMAT = "%H:%M"        # 24-hour "14:30"; use "%I:%M %p" for "02:30 PM"
+# Discord allows only 2 renames per channel every 10 minutes, so the time moves in steps of 10
+CLOCK_STEP_MINUTES = 10
+
+# Places to choose from on the dashboard: label -> time zone (summer time is handled automatically)
+CLOCK_TIMEZONES = {
+    "US West (Los Angeles)": "America/Los_Angeles",
+    "US Mountain (Denver)": "America/Denver",
+    "US Central (Chicago)": "America/Chicago",
+    "US East (New York)": "America/New_York",
+    "Brazil (São Paulo)": "America/Sao_Paulo",
+    "UK (London)": "Europe/London",
+    "Europe (Berlin/Paris)": "Europe/Berlin",
+    "Eastern Europe (Helsinki)": "Europe/Helsinki",
+    "Russia (Moscow)": "Europe/Moscow",
+    "India (Kolkata)": "Asia/Kolkata",
+    "Southeast Asia (Bangkok)": "Asia/Bangkok",
+    "China / Philippines (Shanghai)": "Asia/Shanghai",
+    "Japan / Korea (Tokyo)": "Asia/Tokyo",
+    "Australia East (Sydney)": "Australia/Sydney",
+    "New Zealand (Auckland)": "Pacific/Auckland",
+}
+
 # ==================== RESERVATIONS & ROSTER ====================
 
 def _id_list(value):

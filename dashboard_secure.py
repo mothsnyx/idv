@@ -16,6 +16,7 @@ from markupsafe import Markup, escape
 from flask import Flask, render_template, request, redirect, url_for, flash, session, abort
 from werkzeug.security import generate_password_hash, check_password_hash
 
+import clocks
 import config
 import roster_format
 from database import Database
@@ -1186,6 +1187,47 @@ def delete_sticky(channel_id):
         flash(f"Removed, but the bot didn't respond, so please delete the message in Discord yourself. ({e})",
               'warning')
     return redirect(url_for('sticky_messages'))
+
+
+# ==================== CLOCKS ====================
+
+@app.route('/clocks')
+@login_required
+def clocks_page():
+    clock_list = db.get_clocks()
+    for clock in clock_list:
+        clock['preview'] = clocks.clock_channel_name(clock['label'], clock['timezone']) or 'unknown time zone'
+        clock['place'] = next((name for name, tz in config.CLOCK_TIMEZONES.items() if tz == clock['timezone']),
+                              clock['timezone'])
+    return render_template('clocks.html', clocks=clock_list, timezones=config.CLOCK_TIMEZONES,
+                           step=config.CLOCK_STEP_MINUTES)
+
+
+@app.route('/clocks/add', methods=['POST'])
+@login_required
+def add_clock():
+    channel_id = (request.form.get('channel_id') or '').strip()
+    label = (request.form.get('label') or '').strip()
+    timezone = request.form.get('timezone')
+    if not channel_id.isdigit():
+        flash('The channel ID must be a number (right-click the voice channel → Copy Channel ID)!', 'danger')
+    elif timezone not in config.CLOCK_TIMEZONES.values():
+        flash('Please choose a place!', 'danger')
+    elif not label or len(label) > 40:
+        flash('Please enter a short name for the channel (up to 40 characters).', 'danger')
+    else:
+        db.add_clock(channel_id, label, timezone)
+        flash(f'Clock saved! The channel is renamed within a minute: {clocks.clock_channel_name(label, timezone)}',
+              'success')
+    return redirect(url_for('clocks_page'))
+
+
+@app.route('/clocks/delete/<int:clock_id>', methods=['POST'])
+@login_required
+def delete_clock(clock_id):
+    db.delete_clock(clock_id)
+    flash('Clock removed. The channel keeps its last name; rename or delete it in Discord.', 'success')
+    return redirect(url_for('clocks_page'))
 
 
 # ==================== REACTION ROLES ====================

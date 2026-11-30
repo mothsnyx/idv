@@ -424,6 +424,15 @@ class Database:
                     message_id TEXT                    -- the sticky currently posted in Discord
                 )''')
 
+            # Clocks: voice channels whose name shows the local time of a place
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS clock_channels (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    channel_id TEXT NOT NULL UNIQUE,
+                    label TEXT NOT NULL,               -- shown in the channel name, e.g. "Europe"
+                    timezone TEXT NOT NULL             -- e.g. "Europe/Berlin"
+                )''')
+
             conn.commit()
 
     def populate_initial_data(self):
@@ -1505,6 +1514,28 @@ class Database:
                 conn.execute("DELETE FROM sticky_messages WHERE channel_id = ?", (str(channel_id),))
                 conn.commit()
         return sticky
+
+    # ==================== CLOCKS ====================
+
+    def get_clocks(self):
+        with self._conn() as conn:
+            rows = conn.execute("SELECT id, channel_id, label, timezone FROM clock_channels ORDER BY id").fetchall()
+        return [{'id': r[0], 'channel_id': r[1], 'label': r[2], 'timezone': r[3]} for r in rows]
+
+    @_serialize_writes
+    def add_clock(self, channel_id, label, timezone):
+        """Create a clock, or change the place of a channel that already is one."""
+        with self._conn() as conn:
+            conn.execute("INSERT INTO clock_channels (channel_id, label, timezone) VALUES (?, ?, ?) "
+                         "ON CONFLICT(channel_id) DO UPDATE SET label = excluded.label, timezone = excluded.timezone",
+                         (str(channel_id), label, timezone))
+            conn.commit()
+
+    @_serialize_writes
+    def delete_clock(self, clock_id):
+        with self._conn() as conn:
+            conn.execute("DELETE FROM clock_channels WHERE id = ?", (clock_id,))
+            conn.commit()
 
     # ==================== RESERVATIONS ====================
 

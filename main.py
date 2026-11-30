@@ -11,6 +11,7 @@ from discord import app_commands
 from discord.ext import commands, tasks
 from flask import Flask, request, jsonify
 
+import clocks
 import config
 import roster_format
 from config import EMOJI, CURRENCIES, MINIGAMES, TITLE_SEP, currency_label
@@ -43,6 +44,7 @@ class GameBot(commands.Bot):
         rotate_status.start()
         daily_checkpoint.start()
         check_reservations.start()
+        update_clocks.start()
 
 
 # Slash commands only; a prefix is required by discord.py but no prefix commands exist
@@ -1954,6 +1956,27 @@ async def check_reservations():
 @check_reservations.before_loop
 async def _before_check_reservations():
     await bot.wait_until_ready()  # channel cache must be filled first
+
+
+@tasks.loop(minutes=1)
+async def update_clocks():
+    """Rename clock voice channels when their time changed (at most once per step, within Discord's limit)."""
+    for clock in db.get_clocks():
+        name = clocks.clock_channel_name(clock['label'], clock['timezone'])
+        if not name:
+            continue
+        try:
+            channel = await resolve_channel(int(clock['channel_id']))
+            if channel and channel.name != name:
+                # timeout: if Discord rate-limits us, skip this round instead of blocking the other clocks
+                await asyncio.wait_for(channel.edit(name=name, reason="Clock"), timeout=20)
+        except Exception as e:
+            print(f"[CLOCK] {clock['label']} ({clock['channel_id']}): {e}")
+
+
+@update_clocks.before_loop
+async def _before_update_clocks():
+    await bot.wait_until_ready()
 
 
 @tasks.loop(hours=24)
