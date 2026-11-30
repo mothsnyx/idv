@@ -557,9 +557,22 @@ def cn_import():
 @app.route('/cn/message/<int:message_id>', methods=['POST'])
 @login_required
 def cn_save_message(message_id=None):
-    success, message = db.save_cn_message(message_id, request.form.get('map_id'), request.form.get('outcome'),
-                                          request.form.get('message'))
-    flash(message, 'success' if success else 'danger')
+    text = request.form.get('message') or ''
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if message_id is not None or len(lines) <= 1:  # editing, or a single new text
+        success, message = db.save_cn_message(message_id, request.form.get('map_id'), request.form.get('outcome'), text)
+        flash(message, 'success' if success else 'danger')
+        return _cn_back()
+    # Several lines: every line is its own text
+    added = 0
+    for line in lines:
+        success, message = db.save_cn_message(None, request.form.get('map_id'), request.form.get('outcome'), line)
+        if not success:
+            flash(message, 'danger')
+            break
+        added += 1
+    if added:
+        flash(f'{added} texts added!', 'success')
     return _cn_back()
 
 

@@ -242,7 +242,7 @@ Anomalies and classics only appear on the maps that are ticked for them.</p>
             Placeholders: <code>{character}</code> <code>{map}</code> <code>{count}</code> (number of classics),
             <code>{anomaly}</code> (the killer, or the deadliest anomaly present) and
             <code>{anomalies}</code> (all anomalies of the match, e.g. "Wraith and Shade").
-            The infirmary line is added automatically to deaths.
+            To add several texts at once, write one per line.
         </p>
         <form method="POST" action="{{ url_for('cn_save_message') }}" class="mb-4">
             <input type="hidden" name="anchor" value="#texts">
@@ -258,7 +258,7 @@ Anomalies and classics only appear on the maps that are ticked for them.</p>
                         {% for m in maps %}<option value="{{ m.id }}">Only {{ m.name }}</option>{% endfor %}
                     </select>
                 </div>
-                <div class="col-md-5"><textarea name="message" class="form-control" rows="2" placeholder="{character} slipped past the {anomaly}..." required></textarea></div>
+                <div class="col-md-5"><textarea name="message" class="form-control" rows="4" placeholder="{character} slipped past the {anomaly}...&#10;One text per line - paste several at once." required></textarea></div>
                 <div class="col-12"><button class="btn btn-primary" type="submit"><i class="bi bi-plus"></i> Add text</button></div>
             </div>
         </form>

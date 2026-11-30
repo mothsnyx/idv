@@ -640,7 +640,9 @@ def _cn_solo_blocks(r):
     """Solo result: story, then loot with the rewards underneath (or the death), then exhaustion."""
     icons = config.CN_ICONS
     if r['died']:
-        outcome = f"{icons['died']} **{_cn_headline(r)}**\n{small(config.CN_RESPAWN_TEXT)}"
+        outcome = f"{icons['died']} **{_cn_headline(r)}**"
+        if config.CN_RESPAWN_TEXT:
+            outcome += "\n" + small(config.CN_RESPAWN_TEXT)
         return [r['message'], outcome, _cn_exhaustion_text(r)]
     loot = section(f"Classics found ({len(r['items'])})", _cn_item_lines(r))
     rewards = _cn_value_block(r, f"{icons['survived']} **{_cn_headline(r)}**")
@@ -652,7 +654,7 @@ def _cn_card(r, story_limit=None):
     icons = config.CN_ICONS
     story = _cn_shorten(r['message'], story_limit)
     if r['died']:
-        blocks = [story, small(config.CN_RESPAWN_TEXT)]
+        blocks = [story, small(config.CN_RESPAWN_TEXT) if config.CN_RESPAWN_TEXT else ""]
         icon, color = icons['died'], COLOR_ERROR
     else:
         loot = rewards_block("\n".join(_cn_item_lines(r)), [
