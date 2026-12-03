@@ -626,13 +626,15 @@ def _cn_headline(r):
 
 
 def _cn_anomaly_line(anomalies):
-    """'-# Anomalies: Wraith ▰▰▰▱▱ · Shade ▰▱▱▱▱'"""
+    """One anomaly: '-# Anomaly: Wraith ▰▰▰▱▱'. Several: '-# Anomalies:' with one '-# Wraith ▰▰▰▱▱' line each."""
     if not anomalies:
         return ""
     icons = config.CN_ICONS
     parts = [f"{a['name']} {icons['danger_full'] * a['danger']}{icons['danger_empty'] * (5 - a['danger'])}"
              for a in anomalies]
-    return small(f"{'Anomaly' if len(anomalies) == 1 else 'Anomalies'}: {parts[0]}", *parts[1:])
+    if len(parts) == 1:
+        return small(f"Anomaly: {parts[0]}")
+    return "\n".join([small("Anomalies:"), *(small(p) for p in parts)])
 
 
 def _cn_shorten(text, limit):
@@ -692,8 +694,9 @@ def run_cn_group(cn_map, names):
         return [embed]
 
     survivors = sum(1 for r in results if not r['died'])
-    header_lines = [_cn_anomaly_line(anomalies), small(f"{survivors}/{len(results)} made it out")]
-    header = make_embed(config.CN_EMOJI, title, "\n".join(line for line in header_lines if line),
+    # Separate blocks, so the survivor count doesn't read as one more anomaly in the list
+    header = make_embed(config.CN_EMOJI, title, _cn_anomaly_line(anomalies),
+                        small(f"{survivors}/{len(results)} made it out"),
                         color=COLOR_ERROR if all_dead else COLOR_DEFAULT)
     # Discord allows 6,000 characters across all cards of one message: shorten long stories if needed
     for limit in (None, 500, 300, 150, 60):
