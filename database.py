@@ -796,7 +796,8 @@ class Database:
                            [(character, item_name)] * quantity)
 
     def get_inventory(self, name):
-        """[{'item_name', 'quantity'}] sorted A–Z. Spelling variants (medkit / Medkit) count as one item."""
+        """[{'item_name', 'quantity', 'category'}] sorted by category (config order), then A–Z.
+        Spelling variants (medkit / Medkit) count as one item."""
         with self._conn() as conn:
             cursor = conn.cursor()
             # Group case/whitespace-insensitively so spelling variants count as one item
@@ -807,9 +808,12 @@ class Database:
             rows = cursor.fetchall()
             catalog = self._item_catalog(cursor)
 
-        items = [{'item_name': catalog.get(item_key, (self.normalise(raw_name), None))[0], 'quantity': quantity}
-                 for item_key, raw_name, quantity in rows]
-        items.sort(key=lambda i: i['item_name'].lower())
+        items = []
+        for item_key, raw_name, quantity in rows:
+            display, category = catalog.get(item_key, (self.normalise(raw_name), None))
+            items.append({'item_name': display, 'quantity': quantity, 'category': config.item_category(category)})
+        order = {c: i for i, c in enumerate(config.ITEM_CATEGORIES)}
+        items.sort(key=lambda i: (order.get(i['category'], len(order)), i['item_name'].lower()))
         return items
 
     @_serialize_writes
@@ -895,13 +899,14 @@ class Database:
     # ==================== SHOP ====================
 
     def get_shop_items(self, shop_id=None):
-        """[(item_name, price, description, currency_type)] sorted by price (all, or of one shop)."""
+        """[(item_name, price, description, currency_type, category)] sorted by price (all, or of one shop)."""
         with self._conn() as conn:
             if shop_id is None:
                 return conn.execute(
-                    "SELECT item_name, price, description, currency_type FROM shop_items ORDER BY price").fetchall()
+                    "SELECT item_name, price, description, currency_type, category FROM shop_items "
+                    "ORDER BY price").fetchall()
             return conn.execute(
-                "SELECT item_name, price, description, currency_type FROM shop_items WHERE shop_id = ? "
+                "SELECT item_name, price, description, currency_type, category FROM shop_items WHERE shop_id = ? "
                 "ORDER BY price, item_name", (shop_id,)).fetchall()
 
     # ---------- shops (each with its own post in Discord) ----------

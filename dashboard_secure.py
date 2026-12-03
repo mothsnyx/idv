@@ -426,11 +426,13 @@ def _currency_key(text):
 @app.route('/shop/import', methods=['POST'])
 @login_required
 def import_shop_items():
-    """Several items at once, one per line: 'Name | Price | Currency' (currency optional, default Clues)."""
+    """Several items at once, one per line: 'Name | Price | Currency' (currency optional, default Clues).
+    All lines get the category chosen in the form."""
     shop_id = request.form.get('shop_id') or ''
     if not shop_id.isdigit() or not db.get_shop(int(shop_id)):
         flash('Please choose a shop!', 'danger')
         return redirect(url_for('shop'))
+    category = config.item_category(request.form.get('category'))
     added, skipped = 0, []
     for line in (request.form.get('lines') or '').splitlines():
         parts = [p.strip() for p in line.split('|')]
@@ -446,8 +448,8 @@ def import_shop_items():
             continue
         try:
             execute("INSERT INTO shop_items (item_name, price, description, category, currency_type, shop_id) "
-                    "VALUES (?, ?, NULL, 'Miscellaneous', ?, ?)",
-                    (db.normalise(parts[0]), int(price), currency, int(shop_id)))
+                    "VALUES (?, ?, NULL, ?, ?, ?)",
+                    (db.normalise(parts[0]), int(price), category, currency, int(shop_id)))
             added += 1
         except Exception:
             skipped.append(f"{parts[0]}: already exists in a shop")

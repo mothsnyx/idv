@@ -198,7 +198,7 @@
                                 <label class="form-label fw-bold">Category</label>
                                 <select name="category" class="form-select">
                                     {% for c in categories %}
-                                    <option value="{{ c }}" {% if item[4] == c or (not item[4] and c == 'Miscellaneous') %}selected{% endif %}>{{ c }}</option>
+                                    <option value="{{ c }}" {% if item[4] == c or (item[4] not in categories and c == 'Miscellaneous') %}selected{% endif %}>{{ c }}</option>
                                     {% endfor %}
                                 </select>
                             </div>

@@ -177,7 +177,7 @@ Anomalies and classics only appear on the maps that are ticked for them.</p>
                 <div class="col-md-3">
                     <label class="form-label">Inventory category</label>
                     <select name="category" class="form-select">
-                        {% for c in categories %}<option value="{{ c }}" {% if c == 'Collectibles' %}selected{% endif %}>{{ c }}</option>{% endfor %}
+                        {% for c in categories %}<option value="{{ c }}" {% if c == 'Miscellaneous' %}selected{% endif %}>{{ c }}</option>{% endfor %}
                     </select>
                 </div>
                 <div class="col-md-5"><label class="form-label">Found in</label>{{ map_checkboxes([], 'new-item') }}</div>
@@ -330,7 +330,7 @@ Anomalies and classics only appear on the maps that are ticked for them.</p>
                     <div class="col-6"><label class="form-label">How common (within tier)</label><input type="number" name="weight" class="form-control" min="1" value="{{ i.weight or 10 }}"></div>
                     <div class="col-6"><label class="form-label">Inventory category</label>
                         <select name="category" class="form-select">
-                            {% for c in categories %}<option value="{{ c }}" {% if c == i.category %}selected{% endif %}>{{ c }}</option>{% endfor %}
+                            {% for c in categories %}<option value="{{ c }}" {% if c == i.category or (i.category not in categories and c == 'Miscellaneous') %}selected{% endif %}>{{ c }}</option>{% endfor %}
                         </select></div>
                 </div>
                 <div class="mb-3"><label class="form-label">Found in</label>{{ map_checkboxes(i.maps, 'edit-item-' ~ i.id) }}</div>

@@ -293,9 +293,10 @@ MINIGAME_XP_LEAVE = 5
 
 # ==================== INVENTORY ====================
 
-# Everything is shown in one list in /profile. (The category column still exists
-# in the database, so more categories could be brought back later.)
-ITEM_CATEGORIES = ['Miscellaneous']
+# Sections of the shop posts and of the /profile inventory, in this order.
+# Items with a category that isn't listed here (e.g. older ones) count as Miscellaneous.
+ITEM_CATEGORIES = ['Tools', 'Clothes', 'Supplies', 'Utilities', 'Room Upgrades', 'Miscellaneous']
+FALLBACK_CATEGORY = 'Miscellaneous'
 INVENTORY_ITEMS_PER_PAGE = 15       # /profile inventory: items per page before ◀ ▶ buttons appear
 
 # ==================== LOOK & FEEL ====================
@@ -336,6 +337,12 @@ STATUS_MESSAGES = [
     ("watching", "/help | Watching the manor's secrets unravel"),
     ("playing", "/help | Playing an endless game of chase"),
 ]
+
+
+def item_category(category):
+    """The ITEM_CATEGORIES entry matching this category (any case), else FALLBACK_CATEGORY."""
+    cleaned = (category or "").strip().lower()
+    return next((c for c in ITEM_CATEGORIES if c.lower() == cleaned), FALLBACK_CATEGORY)
 
 
 def currency_label(key):

@@ -274,7 +274,7 @@ class ProfileView(discord.ui.View):
     def __init__(self, profile_data, inventory_items):
         super().__init__(timeout=180)
         self.profile_data = profile_data
-        self.items = inventory_items                       # already sorted A–Z
+        self.items = inventory_items                       # already sorted by category, then A–Z
         per_page = max(1, config.INVENTORY_ITEMS_PER_PAGE)
         self.inv_pages = [self.items[i:i + per_page] for i in range(0, len(self.items), per_page)] or [[]]
         self.current_page = 0                              # 0 = main info, 1 = inventory
@@ -337,9 +337,12 @@ class ProfileView(discord.ui.View):
         if not self.items:
             return make_embed(inventory_emoji, f"{p['name']}'s Inventory", "*The inventory is empty.*",
                               "Play minigames or matches to collect items!")
-        lines = "\n".join(f"{INDENT}﹒{item['item_name']}　`×{item['quantity']}`"
-                          for item in self.inv_pages[self.inv_page])
-        embed = make_embed(inventory_emoji, f"{p['name']}'s Inventory", section("Miscellaneous", f"{BLANK}\n{lines}"))
+        # One section per category (items arrive sorted by category); a page starts with its own heading
+        groups = {}
+        for item in self.inv_pages[self.inv_page]:
+            groups.setdefault(item['category'], []).append(f"{INDENT}﹒{item['item_name']}　`×{item['quantity']}`")
+        sections = [section(category, f"{BLANK}\n" + "\n".join(lines)) for category, lines in groups.items()]
+        embed = make_embed(inventory_emoji, f"{p['name']}'s Inventory", *sections)
         total = sum(item['quantity'] for item in self.items)
         footer = f"{total} item{'s' if total != 1 else ''} in total · {len(self.items)} different"
         if len(self.inv_pages) > 1:

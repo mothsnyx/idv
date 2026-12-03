@@ -33,16 +33,21 @@ def build_shop_parts(shop, items):
     """One dict per Discord message: title, description, footer, color, image, thumbnail.
 
     shop: dict with name, intro, color, image_url, thumbnail_url.
-    items: [(item_name, price, description, currency_type)], cheapest first.
-    Items are grouped by currency with an empty line between them; long shops continue in the next message.
+    items: [(item_name, price, description, currency_type, category)], cheapest first.
+    Items are grouped by category (config.ITEM_CATEGORIES order) with an empty line between the groups;
+    inside a group main-currency items come first, each currency cheapest first.
+    Long shops continue in the next message.
     """
-    sections = []  # (currency name, [item lines])
-    for key, currency in config.CURRENCIES.items():
-        lines = [f"{INDENT}﹒{name}　{_price(key, price)}"
-                 for name, price, _description, currency_type in items
-                 if (currency_type if currency_type in config.CURRENCIES else 'main') == key]
-        if lines:
-            sections.append((currency['name'], lines))
+    currency_order = list(config.CURRENCIES)
+    groups = {}  # category -> [(currency key, price, name)]
+    for name, price, _description, currency_type, category in items:
+        key = currency_type if currency_type in config.CURRENCIES else 'main'
+        groups.setdefault(config.item_category(category), []).append((key, price, name))
+    sections = []  # (category, [item lines])
+    for category in sorted(groups, key=lambda c: config.ITEM_CATEGORIES.index(c)
+                           if c in config.ITEM_CATEGORIES else len(config.ITEM_CATEGORIES)):
+        entries = sorted(groups[category], key=lambda e: currency_order.index(e[0]))  # stable: keeps price order
+        sections.append((category, [f"{INDENT}﹒{name}　{_price(key, price)}" for key, price, name in entries]))
 
     intro = (shop.get('intro') or '').strip()
     parts, current, size = [], ([intro] if intro else []), len(intro)

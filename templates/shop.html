@@ -148,13 +148,19 @@
         <p class="text-muted small mb-2">
             One item per line: <code>Name | Price | Currency</code>. Currency is <code>{{ currencies['main']['name'] }}</code> or
             <code>{{ currencies['premium']['name'] }}</code> (without it: {{ currencies['main']['name'] }}).
+            All pasted items get the category chosen here.
         </p>
         <form method="POST" action="{{ url_for('import_shop_items') }}">
             <div class="row g-2">
                 <div class="col-md-4">
-                    <select name="shop_id" class="form-select" required>
+                    <select name="shop_id" class="form-select mb-2" required>
                         <option value="">In which shop?</option>
                         {% for s in shops %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+                    </select>
+                    <select name="category" class="form-select" title="Category">
+                        {% for c in categories %}
+                        <option value="{{ c }}" {% if c == 'Miscellaneous' %}selected{% endif %}>Category: {{ c }}</option>
+                        {% endfor %}
                     </select>
                 </div>
                 <div class="col-md-8">
@@ -225,6 +231,7 @@
                             {% else %}
                                 <span class="badge bg-secondary" title="Not shown in any shop post (can still be bought)">no shop</span>
                             {% endif %}
+                            <span class="badge bg-dark border" title="Category">{{ item[4] if item[4] in categories else 'Miscellaneous' }}</span>
                         </td>
                         <td class="text-end">
                             <button class="btn btn-sm btn-warning" data-bs-toggle="modal" data-bs-target="#editModal{{ item[0] }}">
@@ -274,7 +281,7 @@
                                             <label class="form-label">Category</label>
                                             <select name="category" class="form-select">
                                                 {% for c in categories %}
-                                                <option value="{{ c }}" {% if item[4] == c or (not item[4] and c == 'Miscellaneous') %}selected{% endif %}>{{ c }}</option>
+                                                <option value="{{ c }}" {% if item[4] == c or (item[4] not in categories and c == 'Miscellaneous') %}selected{% endif %}>{{ c }}</option>
                                                 {% endfor %}
                                             </select>
                                         </div>
