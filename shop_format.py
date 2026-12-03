@@ -72,6 +72,6 @@ def build_shop_parts(shop, items):
             'thumbnail': shop.get('thumbnail_url') if index == 0 else None,
             'image': None,
         })
-    result[-1]['footer'] = f"Buy with /buy · {len(items)} item{'s' if len(items) != 1 else ''}"
+    result[-1]['footer'] = "Buy with /buy"
     result[-1]['image'] = shop.get('image_url')  # the big image goes at the very end
     return result
