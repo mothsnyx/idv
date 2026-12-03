@@ -13,12 +13,13 @@ from urllib.parse import urlparse
 
 import requests
 from markupsafe import Markup, escape
-from flask import Flask, render_template, request, redirect, url_for, flash, session, abort
+from flask import Flask, render_template, request, redirect, url_for, flash, session, abort, jsonify
 from werkzeug.security import generate_password_hash, check_password_hash
 
 import clocks
 import config
 import roster_format
+import shop_format
 from database import Database
 
 app = Flask(__name__)
@@ -411,6 +412,65 @@ def add_shop_item():
     return redirect(url_for('shop'))
 
 
+def _currency_key(text):
+    """'Clues' / 'echoes' / 'main' / 'premium' -> currency key, None if unknown. Empty -> 'main'."""
+    text = (text or '').strip().lower()
+    if not text:
+        return 'main'
+    for key, c in config.CURRENCIES.items():
+        if text in (key, c['name'].lower(), c['name'].lower().rstrip('s')):
+            return key
+    return None
+
+
+@app.route('/shop/import', methods=['POST'])
+@login_required
+def import_shop_items():
+    """Several items at once, one per line: 'Name | Price | Currency' (currency optional, default Clues)."""
+    shop_id = request.form.get('shop_id') or ''
+    if not shop_id.isdigit() or not db.get_shop(int(shop_id)):
+        flash('Please choose a shop!', 'danger')
+        return redirect(url_for('shop'))
+    added, skipped = 0, []
+    for line in (request.form.get('lines') or '').splitlines():
+        parts = [p.strip() for p in line.split('|')]
+        if not parts[0]:
+            continue
+        price = parts[1].replace(',', '').replace('.', '') if len(parts) > 1 else ''
+        currency = _currency_key(parts[2] if len(parts) > 2 else '')
+        if not price.isdigit():
+            skipped.append(f"{parts[0]}: missing or invalid price")
+            continue
+        if not currency:
+            skipped.append(f"{parts[0]}: unknown currency '{parts[2]}'")
+            continue
+        try:
+            execute("INSERT INTO shop_items (item_name, price, description, category, currency_type, shop_id) "
+                    "VALUES (?, ?, NULL, 'Miscellaneous', ?, ?)",
+                    (db.normalise(parts[0]), int(price), currency, int(shop_id)))
+            added += 1
+        except Exception:
+            skipped.append(f"{parts[0]}: already exists in a shop")
+    flash(f'Added {added} item(s).', 'success' if added else 'info')
+    for message in skipped[:20]:
+        flash(f'Skipped: {message}', 'warning')
+    if added:
+        refresh_shops_in_discord(int(shop_id))
+    return redirect(url_for('shop'))
+
+
+@app.route('/shops/preview', methods=['POST'])
+@login_required
+def preview_shop():
+    """Discord preview of a shop with the (unsaved) values from the edit form."""
+    shop_id = request.form.get('shop_id') or ''
+    items = db.get_shop_items(int(shop_id)) if shop_id.isdigit() else []
+    shop_values = {key: request.form.get(key) for key in ('intro', 'color', 'image_url', 'thumbnail_url')}
+    shop_values['name'] = request.form.get('shop_name')
+    shop_values['color'] = (shop_values['color'] or '').lstrip('#')
+    return jsonify(shop_format.build_shop_parts(shop_values, items))
+
+
 @app.route('/shop/edit/<int:item_id>', methods=['POST'])
 @login_required
 def edit_shop_item(item_id):
@@ -457,6 +517,11 @@ def save_shop(shop_id=None):
     if post_id and not post_id.isdigit():
         flash('The channel / post ID must be a number (right-click it → Copy ID)!', 'danger')
         return redirect(url_for('shop'))
+    color = (request.form.get('color') or '#000000').strip().lstrip('#')
+    color = color if re.fullmatch(r'[0-9a-fA-F]{6}', color) else '000000'
+    image_url = _upload_image('image_file', 'Image') or (request.form.get('image_url') or '').strip() or None
+    thumbnail_url = (_upload_image('thumbnail_file', 'Thumbnail')
+                     or (request.form.get('thumbnail_url') or '').strip() or None)
     old = db.get_shop(shop_id) if shop_id else None
     if old and old['message_ids'] and (old['post_id'] or '') != post_id:
         # Moved to another channel: remove the old post, it's sent again below
@@ -466,7 +531,7 @@ def save_shop(shop_id=None):
         except Exception:
             pass
         db.set_shop_messages(shop_id, [])
-    shop_id = db.save_shop(shop_id, name, post_id or None, intro)
+    shop_id = db.save_shop(shop_id, name, post_id or None, intro, color, image_url, thumbnail_url)
     flash(f'Shop "{name}" saved!', 'success')
     if post_id:
         refresh_shops_in_discord(shop_id)

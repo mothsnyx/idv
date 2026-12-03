@@ -208,6 +208,8 @@ class Database:
                     message_ids TEXT                   -- the shop's messages in Discord, comma separated
                 )''')
             self._ensure_columns(cursor, "shop_items", {"shop_id": "INTEGER"})
+            self._ensure_columns(cursor, "shops", {"color": "TEXT DEFAULT '000000'", "image_url": "TEXT",
+                                                   "thumbnail_url": "TEXT"})
 
             cursor.execute('''
                 CREATE TABLE IF NOT EXISTS match_messages (
@@ -904,7 +906,7 @@ class Database:
 
     # ---------- shops (each with its own post in Discord) ----------
 
-    _SHOP_FIELDS = ("id", "name", "post_id", "intro", "message_ids")
+    _SHOP_FIELDS = ("id", "name", "post_id", "intro", "message_ids", "color", "image_url", "thumbnail_url")
 
     def get_shops(self):
         with self._conn() as conn:
@@ -918,15 +920,16 @@ class Database:
         return dict(zip(self._SHOP_FIELDS, row)) if row else None
 
     @_serialize_writes
-    def save_shop(self, shop_id, name, post_id, intro):
+    def save_shop(self, shop_id, name, post_id, intro, color='000000', image_url=None, thumbnail_url=None):
         """Create (shop_id None) or edit a shop. Returns the shop id."""
+        values = (name, post_id, intro, color or '000000', image_url, thumbnail_url)
         with self._conn() as conn:
             if shop_id:
-                conn.execute("UPDATE shops SET name = ?, post_id = ?, intro = ? WHERE id = ?",
-                             (name, post_id, intro, shop_id))
+                conn.execute("UPDATE shops SET name = ?, post_id = ?, intro = ?, color = ?, image_url = ?, "
+                             "thumbnail_url = ? WHERE id = ?", values + (shop_id,))
             else:
-                shop_id = conn.execute("INSERT INTO shops (name, post_id, intro) VALUES (?, ?, ?)",
-                                       (name, post_id, intro)).lastrowid
+                shop_id = conn.execute("INSERT INTO shops (name, post_id, intro, color, image_url, thumbnail_url) "
+                                       "VALUES (?, ?, ?, ?, ?, ?)", values).lastrowid
             conn.commit()
         return shop_id
 

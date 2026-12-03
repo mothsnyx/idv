@@ -53,21 +53,44 @@
 
 {% for s in shops %}
 <div class="modal fade" id="shopModal{{ s.id }}" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-xl">
         <div class="modal-content">
             <div class="modal-header">
                 <h5 class="modal-title">Edit shop</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
             </div>
-            <form method="POST" action="{{ url_for('save_shop', shop_id=s.id) }}">
+            <form method="POST" action="{{ url_for('save_shop', shop_id=s.id) }}" enctype="multipart/form-data" class="shop-form" data-shop-id="{{ s.id }}">
                 <div class="modal-body">
-                    <div class="mb-3"><label class="form-label">Name (embed title)</label><input type="text" name="shop_name" class="form-control" value="{{ s.name }}" required></div>
-                    <div class="mb-3">
-                        <label class="form-label">Channel / forum post ID</label>
-                        <input type="text" name="post_id" class="form-control" inputmode="numeric" pattern="[0-9]+" value="{{ s.post_id or '' }}">
-                        <small class="text-muted">Changing it removes the old post and sends the shop to the new place.</small>
+                  <div class="row g-4">
+                    <div class="col-lg-5">
+                        <div class="mb-3"><label class="form-label">Name (embed title)</label><input type="text" name="shop_name" class="form-control" value="{{ s.name }}" required></div>
+                        <div class="mb-3">
+                            <label class="form-label">Channel / forum post ID</label>
+                            <input type="text" name="post_id" class="form-control" inputmode="numeric" pattern="[0-9]+" value="{{ s.post_id or '' }}">
+                            <small class="text-muted">Changing it removes the old post and sends the shop to the new place.</small>
+                        </div>
+                        <div class="mb-3"><label class="form-label">Intro text <small class="text-muted">(optional)</small></label><textarea name="intro" class="form-control" rows="3">{{ s.intro or '' }}</textarea></div>
+                        <div class="mb-3">
+                            <label class="form-label">Color</label>
+                            <input type="color" name="color" class="form-control form-control-color" value="#{{ s.color or '000000' }}">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Image <small class="text-muted">(big, under the items)</small></label>
+                            <input type="url" name="image_url" class="form-control mb-1" value="{{ s.image_url or '' }}" placeholder="https://...">
+                            <input type="file" name="image_file" class="form-control form-control-sm" accept="image/*">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label">Thumbnail <small class="text-muted">(small, top right)</small></label>
+                            <input type="url" name="thumbnail_url" class="form-control mb-1" value="{{ s.thumbnail_url or '' }}" placeholder="https://...">
+                            <input type="file" name="thumbnail_file" class="form-control form-control-sm" accept="image/*">
+                        </div>
+                        <small class="text-muted">Clear a URL field to remove that image. An uploaded file replaces the URL.</small>
                     </div>
-                    <div class="mb-3"><label class="form-label">Intro text <small class="text-muted">(optional)</small></label><textarea name="intro" class="form-control" rows="3">{{ s.intro or '' }}</textarea></div>
+                    <div class="col-lg-7">
+                        <label class="form-label fw-bold"><i class="bi bi-eye"></i> Live Preview</label>
+                        <div class="dc-canvas" style="max-height: 70vh; overflow-y: auto;"><div class="shop-preview"></div></div>
+                    </div>
+                  </div>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
@@ -117,6 +140,28 @@
                         <i class="bi bi-plus"></i> Add
                     </button>
                 </div>
+            </div>
+        </form>
+
+        <hr>
+        <h6><i class="bi bi-list-ol"></i> Add several items at once</h6>
+        <p class="text-muted small mb-2">
+            One item per line: <code>Name | Price | Currency</code>. Currency is <code>{{ currencies['main']['name'] }}</code> or
+            <code>{{ currencies['premium']['name'] }}</code> (without it: {{ currencies['main']['name'] }}).
+        </p>
+        <form method="POST" action="{{ url_for('import_shop_items') }}">
+            <div class="row g-2">
+                <div class="col-md-4">
+                    <select name="shop_id" class="form-select" required>
+                        <option value="">In which shop?</option>
+                        {% for s in shops %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-8">
+                    <textarea name="lines" class="form-control" rows="5" required
+                              placeholder="Oil Lantern | 5000 | {{ currencies['main']['name'] }}&#10;Wooden Chair | 8000&#10;Extra Bed | 15 | {{ currencies['premium']['name'] }}"></textarea>
+                </div>
+                <div class="col-12 text-end"><button class="btn btn-primary" type="submit"><i class="bi bi-plus"></i> Add all</button></div>
             </div>
         </form>
     </div>
@@ -433,5 +478,45 @@ function updatePagination() {
         table.scrollIntoView({ behavior: 'smooth', block: 'start' });
     }
 }
+</script>
+{% endblock %}
+
+{% block scripts %}
+{% include "_discord_preview.html" %}
+<script>
+// Live preview in the "Edit shop" windows: the server builds the shop exactly like the bot does
+document.querySelectorAll('.shop-form').forEach(form => {
+    const container = form.querySelector('.shop-preview');
+    const uploads = { image: null, thumbnail: null };
+    let timer = null;
+    const render = () => {
+        const data = new FormData(form);
+        data.delete('image_file'); data.delete('thumbnail_file');
+        data.append('shop_id', form.dataset.shopId);
+        fetch('{{ url_for("preview_shop") }}', { method: 'POST', body: data })
+            .then(r => r.json())
+            .then(parts => {
+                const last = parts.length - 1;
+                container.innerHTML = parts.map((p, i) => DiscordPreview.embedHtml({
+                    title: p.title, description: p.description, color: p.color, footer: p.footer,
+                    image: i === last ? (uploads.image || p.image) : null,
+                    thumbnail: i === 0 ? (uploads.thumbnail || p.thumbnail) : null,
+                })).join('');
+            })
+            .catch(() => { container.innerHTML = '<span class="dc-empty">Preview not available</span>'; });
+    };
+    const later = () => { clearTimeout(timer); timer = setTimeout(render, 250); };
+    for (const [kind, name] of [['image', 'image_file'], ['thumbnail', 'thumbnail_file']]) {
+        form.querySelector(`[name="${name}"]`).addEventListener('change', e => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) { uploads[kind] = null; later(); return; }
+            const reader = new FileReader();
+            reader.onload = ev => { uploads[kind] = ev.target.result; later(); };
+            reader.readAsDataURL(file);
+        });
+    }
+    form.addEventListener('input', later);
+    form.closest('.modal').addEventListener('shown.bs.modal', render);
+});
 </script>
 {% endblock %}

@@ -14,6 +14,7 @@ from flask import Flask, request, jsonify
 import clocks
 import config
 import roster_format
+import shop_format
 from config import EMOJI, CURRENCIES, MINIGAMES, TITLE_SEP, currency_label
 from database import Database, ADMIN_IDS
 
@@ -1359,48 +1360,22 @@ async def refresh_roster(roles=None):
 
 # ==================== SHOP POSTS ====================
 
-SHOP_PART_LIMIT = 3500   # characters per shop message (Discord allows 4096 per embed)
 _shop_lock = asyncio.Lock()
 
 
 def build_shop_embeds(shop):
-    """A shop as one or more embeds: items grouped by currency, cheapest first."""
-    items = db.get_shop_items(shop['id'])
-    sections = []  # (currency name, [item lines])
-    for key, currency in CURRENCIES.items():
-        lines = []
-        for name, price, _description, currency_type in items:
-            if (currency_type if currency_type in CURRENCIES else 'main') != key:
-                continue
-            lines.append(f"{INDENT}﹒**{name}**　{amount_text(key, price, bold=False)}")
-        if lines:
-            sections.append((currency['name'], lines))
-
-    # Split into parts that fit into one embed each; a long section continues in the next part
-    intro = (shop['intro'] or '').strip()
-    parts, current, size = [], ([intro] if intro else []), len(intro)
-    for label, lines in sections:
-        chunk = []
-        for line in lines:
-            if chunk and size + len(line) > SHOP_PART_LIMIT:
-                current.append(section(label, "\n".join(chunk)))
-                parts.append(current)
-                current, chunk, size = [], [], 0
-            chunk.append(line)
-            size += len(line) + 1
-        current.append(section(label, "\n".join(chunk)))
-        size += len(label) + 4
-    if not items:
-        current.append("The shop is empty right now.")
-    parts.append(current)
-
+    """A shop as one or more embeds (layout in shop_format.py, shared with the dashboard preview)."""
     embeds = []
-    for index, blocks in enumerate(parts):
-        if index == 0:
-            embeds.append(make_embed(EMOJI.get('shop', '🛒'), shop['name'] or "Shop", *blocks))
-        else:
-            embeds.append(discord.Embed(description=body(*blocks), color=COLOR_DEFAULT))
-    embeds[-1].set_footer(text=f"Buy with /buy · {len(items)} item{'s' if len(items) != 1 else ''}")
+    for part in shop_format.build_shop_parts(shop, db.get_shop_items(shop['id'])):
+        embed = discord.Embed(title=part['title'], description=part['description'],
+                              color=shop_format.parse_color(part['color']))
+        if part['footer']:
+            embed.set_footer(text=part['footer'])
+        if part['thumbnail']:
+            embed.set_thumbnail(url=part['thumbnail'])
+        if part['image']:
+            embed.set_image(url=part['image'])
+        embeds.append(embed)
     return embeds
 
 
