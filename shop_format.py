@@ -39,7 +39,7 @@ def build_shop_parts(shop, items):
     for position, (name, price, _description, currency_type, category) in enumerate(items):
         key = currency_type if currency_type in config.CURRENCIES else 'main'
         entries.append((category_order.get(config.item_category(category), len(category_order)),
-                        currency_order.index(key), position, f"{INDENT}﹒{name}　{_price(key, price)}"))
+                        currency_order.index(key), position, f"{INDENT}﹒**{name}**　{_price(key, price)}"))
     lines = [entry[3] for entry in sorted(entries)]
 
     intro = (shop.get('intro') or '').strip()
