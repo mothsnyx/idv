@@ -898,11 +898,9 @@ async def buy_item(interaction: discord.Interaction, name: str, items: str):
     if not success:
         await interaction.response.send_message(embed=error_embed(message))
         return
-    total_items = sum(purchased.values())
     embed = success_embed("Purchase successful!",
                           f"**{name}** purchased {format_items(purchased)} for {amount_text(currency, total_price)}!",
-                          small(f"{total_items} items", amount_text(currency, total_price, bold=False))
-                          if total_items > 1 else None)
+                          _items_total_line(purchased, "purchased"))
     await interaction.response.send_message(embed=embed)
 
 
