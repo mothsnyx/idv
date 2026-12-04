@@ -461,6 +461,48 @@ def import_shop_items():
     return redirect(url_for('shop'))
 
 
+def _adjusted_price(price, percent, currency):
+    """Price changed by percent, rounded: main currency to 100s (10s below 1,000), premium to whole numbers.
+    Never below 1, and a raise always adds at least 1."""
+    new = price * (100 + percent) / 100
+    step = 1 if currency == 'premium' else (100 if new >= 1000 else 10)
+    new = int(new / step + 0.5) * step
+    if percent > 0 and new <= price:
+        new = price + 1
+    return max(1, new) if price > 0 else 0
+
+
+@app.route('/shop/adjust-prices', methods=['POST'])
+@login_required
+def adjust_shop_prices():
+    """Raise (or lower) the prices of all items, of one shop and/or one currency, by a percentage."""
+    percent = form_int('percent', 0)
+    if percent == 0 or percent <= -100 or percent > 1000:
+        flash('Enter a change between -99% and +1000% (not 0).', 'danger')
+        return redirect(url_for('shop'))
+    shop_id, currency = request.form.get('shop_id') or '', request.form.get('currency') or ''
+    sql, params = "SELECT id, price, currency_type, shop_id FROM shop_items WHERE 1=1", []
+    if shop_id.isdigit():
+        sql += " AND shop_id = ?"
+        params.append(int(shop_id))
+    if currency in config.CURRENCIES:
+        sql += " AND COALESCE(currency_type, 'main') = ?"
+        params.append(currency)
+    changed, shops = 0, set()
+    with db._write_lock, db._conn() as conn:
+        for item_id, price, currency_type, item_shop in conn.execute(sql, params).fetchall():
+            new = _adjusted_price(price or 0, percent, currency_type if currency_type in config.CURRENCIES else 'main')
+            if new != price:
+                conn.execute("UPDATE shop_items SET price = ? WHERE id = ?", (new, item_id))
+                changed += 1
+                shops.add(item_shop)
+        conn.commit()
+    flash(f"{changed} price(s) changed by {percent:+d}%.", 'success' if changed else 'info')
+    if changed:
+        refresh_shops_in_discord(*shops)
+    return redirect(url_for('shop'))
+
+
 @app.route('/shops/preview', methods=['POST'])
 @login_required
 def preview_shop():
@@ -499,6 +541,25 @@ def delete_shop_item(item_id):
         execute("DELETE FROM shop_items WHERE id = ?", (item_id,))
         flash('Shop item deleted!', 'success')
         refresh_shops_in_discord(old_shop)
+    except Exception as e:
+        flash(f'Error: {e}', 'danger')
+    return redirect(url_for('shop'))
+
+
+@app.route('/shop/delete-selected', methods=['POST'])
+@login_required
+def delete_selected_shop_items():
+    """Delete several items at once (the checkboxes in the item table). Owned copies stay in inventories."""
+    ids = sorted({int(i) for i in request.form.getlist('item_ids') if i.isdigit()})
+    if not ids:
+        flash('No items selected.', 'info')
+        return redirect(url_for('shop'))
+    marks = ",".join("?" * len(ids))
+    try:
+        shops = {row[0] for row in query(f"SELECT DISTINCT shop_id FROM shop_items WHERE id IN ({marks})", ids)}
+        execute(f"DELETE FROM shop_items WHERE id IN ({marks})", ids)
+        flash(f'{len(ids)} item(s) deleted!', 'success')
+        refresh_shops_in_discord(*shops)
     except Exception as e:
         flash(f'Error: {e}', 'danger')
     return redirect(url_for('shop'))

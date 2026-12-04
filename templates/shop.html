@@ -170,6 +170,38 @@
                 <div class="col-12 text-end"><button class="btn btn-primary" type="submit"><i class="bi bi-plus"></i> Add all</button></div>
             </div>
         </form>
+
+        <hr>
+        <h6><i class="bi bi-graph-up-arrow"></i> Make items more or less expensive</h6>
+        <p class="text-muted small mb-2">
+            Changes the prices of many items at once: <code>50</code> = 50% more expensive, <code>-20</code> = 20% cheaper.
+            {{ currencies['main']['name'] }} prices are rounded to the nearest 100 (10 below 1,000),
+            {{ currencies['premium']['name'] }} to whole numbers. Example: 50 makes 2,200 into 3,300 and 15 into 23.
+        </p>
+        <form method="POST" action="{{ url_for('adjust_shop_prices') }}"
+              onsubmit="return confirm('Change the prices of all matching items by ' + this.percent.value + '%? The shop posts in Discord are updated right away.');">
+            <div class="row g-2 align-items-center">
+                <div class="col-md-3">
+                    <div class="input-group">
+                        <input type="number" name="percent" class="form-control" min="-99" max="1000" placeholder="50 or -20" required>
+                        <span class="input-group-text">%</span>
+                    </div>
+                </div>
+                <div class="col-md-3">
+                    <select name="shop_id" class="form-select">
+                        <option value="">All shops</option>
+                        {% for s in shops %}<option value="{{ s.id }}">{{ s.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3">
+                    <select name="currency" class="form-select">
+                        <option value="">All currencies</option>
+                        {% for key, c in currencies.items() %}<option value="{{ key }}">Only {{ c.name }}</option>{% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-3"><button class="btn btn-warning w-100" type="submit"><i class="bi bi-graph-up-arrow"></i> Change prices</button></div>
+            </div>
+        </form>
     </div>
 </div>
 
@@ -181,6 +213,12 @@
             </div>
             <div class="col-md-9">
                 <div class="d-flex gap-2 justify-content-end align-items-center">
+                    <form method="POST" action="{{ url_for('delete_selected_shop_items') }}" id="bulk-delete-form" class="m-0"
+                          onsubmit="return confirm('Delete ' + document.querySelectorAll('.item-check:checked').length + ' selected item(s)? Items characters already own stay in their inventories.');">
+                        <button type="submit" class="btn btn-sm btn-danger" id="bulk-delete-btn" disabled>
+                            <i class="bi bi-trash"></i> Delete selected (<span id="selected-count">0</span>)
+                        </button>
+                    </form>
                     <input type="text" id="search-box" class="form-control form-control-sm" placeholder="🔍 Search..." style="max-width: 250px;">
                     <select id="sort-by" class="form-select form-select-sm" style="width: auto;">
                         <option value="id">Sort: ID</option>
@@ -203,7 +241,7 @@
             <table class="table table-dark table-striped table-hover" id="items-table">
                 <thead>
                     <tr>
-                        <th>ID</th>
+                        <th><input type="checkbox" class="form-check-input me-1" id="check-page" title="Select all items on this page"> ID</th>
                         <th>Item Name</th>
                         <th>Price</th>
                         <th>Shop</th>
@@ -213,7 +251,7 @@
                 <tbody id="items-tbody">
                     {% for item in items %}
                     <tr class="item-row">
-                        <td>{{ item[0] }}</td>
+                        <td><input type="checkbox" class="form-check-input item-check me-1" name="item_ids" value="{{ item[0] }}" form="bulk-delete-form">{{ item[0] }}</td>
                         <td>
                             <span id="item-name-{{ item[0] }}">{{ item[1] }}</span>
                         </td>
@@ -354,6 +392,19 @@ document.addEventListener('DOMContentLoaded', function() {
     
     document.getElementById('items-per-page').value = itemsPerPage;
     updatePagination();
+
+    // Delete several items: checkboxes in the ID column, "select all" = the items shown on this page
+    const updateSelected = () => {
+        const n = document.querySelectorAll('.item-check:checked').length;
+        document.getElementById('selected-count').textContent = n;
+        document.getElementById('bulk-delete-btn').disabled = n === 0;
+    };
+    document.querySelectorAll('.item-check').forEach(box => box.addEventListener('change', updateSelected));
+    document.getElementById('check-page').addEventListener('change', function() {
+        allRows.filter(row => row.style.display !== 'none')
+               .forEach(row => { row.querySelector('.item-check').checked = this.checked; });
+        updateSelected();
+    });
     
     // Search functionality
     document.getElementById('search-box').addEventListener('input', function() {
@@ -448,6 +499,7 @@ function updatePagination() {
     
     // Hide all rows first
     allRows.forEach(row => row.style.display = 'none');
+    document.getElementById('check-page').checked = false;  // "select all" refers to the page shown
     
     // Show only the filtered and paginated rows
     for (let i = startIndex; i < endIndex; i++) {
