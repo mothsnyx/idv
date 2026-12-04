@@ -62,6 +62,8 @@ Anomalies and classics only appear on the maps that are ticked for them.</p>
                     <p class="text-muted small mb-2">
                         {{ map_counts[m.id].anomalies }} anomalies · {{ map_counts[m.id].classics }} classics
                     </p>
+                    <label class="form-label">Called in the texts <small class="text-muted">(<code>{map}</code>, e.g. "the manor"; empty = the map's name)</small></label>
+                    <input type="text" name="place" class="form-control mb-2" style="max-width: 260px;" value="{{ m.place }}" placeholder="{{ m.name }}">
                     <label class="form-label">Chance of dying another way (quota, fall, ...)</label>
                     <div class="input-group" style="max-width: 260px;">
                         <input type="number" name="other_death_chance" class="form-control" min="0" max="100" value="{{ m.other_death_chance }}">
@@ -239,7 +241,8 @@ Anomalies and classics only appear on the maps that are ticked for them.</p>
     <div class="card-body">
         <p class="text-muted small">
             For every run the bot picks a random text for the result type, from the texts for that map or for both maps.
-            Placeholders: <code>{character}</code> <code>{map}</code> <code>{count}</code> (number of classics),
+            Placeholders: <code>{character}</code>, <code>{map}</code> (the map's place, e.g. "the manor", set under Maps),
+            <code>{mapname}</code> (the map's real name), <code>{count}</code> (number of classics),
             <code>{anomaly}</code> (the killer, or the deadliest anomaly present) and
             <code>{anomalies}</code> (all anomalies of the match, e.g. "Wraith and Shade").
             To add several texts at once, write one per line.

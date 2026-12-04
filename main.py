@@ -640,6 +640,16 @@ def _cn_anomaly_line(anomalies):
     return "\n".join([small("Anomalies:"), *(small(p) for p in parts)])
 
 
+def _cn_recovery_line(r):
+    """'-# Can enter Cryptic Notes again in 12 hours' under a death (empty if there is no cooldown)."""
+    return small(f"Can enter Cryptic Notes again <t:{r['cooldown_until']}:R>") if r.get('cooldown_until') else ""
+
+
+def _cn_cooldown_error(name, until):
+    return error_embed(f"**{name}** died in Cryptic Notes and can't enter again until <t:{until}:f> "
+                       f"(<t:{until}:R>).", "Still recovering!")
+
+
 def _cn_shorten(text, limit):
     return text if not limit or len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
 
@@ -651,6 +661,8 @@ def _cn_solo_blocks(r):
         outcome = f"{icons['died']} **{_cn_headline(r)}**"
         if config.CN_RESPAWN_TEXT:
             outcome += "\n" + small(config.CN_RESPAWN_TEXT)
+        if _cn_recovery_line(r):
+            outcome += "\n" + _cn_recovery_line(r)
         return [r['message'], outcome, _cn_exhaustion_text(r)]
     loot = section(f"Classics found ({len(r['items'])})", _cn_item_lines(r))
     rewards = _cn_value_block(r, f"{icons['survived']} **{_cn_headline(r)}**")
@@ -662,7 +674,8 @@ def _cn_card(r, story_limit=None):
     icons = config.CN_ICONS
     story = _cn_shorten(r['message'], story_limit)
     if r['died']:
-        blocks = [story, small(config.CN_RESPAWN_TEXT) if config.CN_RESPAWN_TEXT else ""]
+        blocks = [story, "\n".join(line for line in (small(config.CN_RESPAWN_TEXT) if config.CN_RESPAWN_TEXT else "",
+                                                     _cn_recovery_line(r)) if line)]
         icon, color = icons['died'], COLOR_ERROR
     else:
         loot = rewards_block("\n".join(_cn_item_lines(r)), [
@@ -683,15 +696,19 @@ def run_cn_group(cn_map, names):
 
     Returns a list of embeds: solo = one embed; group = a header card plus one card per character.
     Everyone in the group meets the same 1-3 anomalies.
+    Characters that died within the cooldown (e.g. in another run while the invite was open) stay behind.
     """
-    anomalies = db.pick_cn_anomalies(cn_map['id'])
+    recovering = [n for n in names if db.cn_cooldown_until(n)]
+    names = [n for n in names if n not in recovering]
+    stayed_behind = small(f"{', '.join(recovering)} stayed behind (still recovering from a death)") if recovering else ""
+    anomalies = db.pick_cn_anomalies(cn_map['id']) if names else []
     results = [r for r in (db.run_cryptic_notes(n, cn_map, anomalies) for n in names) if r]
     all_dead = bool(results) and all(r['died'] for r in results)
     title = f"Cryptic Notes · {cn_map['name']}"
 
     if len(results) <= 1:  # solo run: the story is the main text
         blocks = _cn_solo_blocks(results[0]) if results else ["Nobody could enter."]
-        embed = make_embed(config.CN_EMOJI, title, _cn_anomaly_line(anomalies), *blocks,
+        embed = make_embed(config.CN_EMOJI, title, _cn_anomaly_line(anomalies), stayed_behind, *blocks,
                            color=COLOR_ERROR if all_dead else COLOR_DEFAULT)
         embed.description = embed.description[:4096]
         return [embed]
@@ -699,7 +716,8 @@ def run_cn_group(cn_map, names):
     survivors = sum(1 for r in results if not r['died'])
     # Separate blocks, so the survivor count doesn't read as one more anomaly in the list
     header = make_embed(config.CN_EMOJI, title, _cn_anomaly_line(anomalies),
-                        small(f"{survivors}/{len(results)} made it out"),
+                        "\n".join(line for line in (small(f"{survivors}/{len(results)} made it out"), stayed_behind)
+                                  if line),
                         color=COLOR_ERROR if all_dead else COLOR_DEFAULT)
     # Discord allows 6,000 characters across all cards of one message: shorten long stories if needed
     for limit in (None, 500, 300, 150, 60):
@@ -819,6 +837,10 @@ async def cn_match(interaction: discord.Interaction, location: str, character: s
                                                 ephemeral=True)
         return
     leader = db.get_profile(character)
+    until = db.cn_cooldown_until(leader['name'])
+    if until:
+        await interaction.response.send_message(embed=_cn_cooldown_error(leader['name'], until), ephemeral=True)
+        return
 
     teammates = [t for t in (teammate1, teammate2, teammate3) if t][:config.CN_GROUP_MAX - 1]
     if not teammates:  # solo run
@@ -840,6 +862,10 @@ async def cn_match(interaction: discord.Interaction, location: str, character: s
             await interaction.response.send_message(
                 embed=error_embed(f"**{profile['name']}** has no owner, so nobody can accept the invite."),
                 ephemeral=True)
+            return
+        until = db.cn_cooldown_until(profile['name'])
+        if until:
+            await interaction.response.send_message(embed=_cn_cooldown_error(profile['name'], until), ephemeral=True)
             return
         members.append(profile['name'])
         owners[profile['name']] = int(profile['user_id'])

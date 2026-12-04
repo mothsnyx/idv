@@ -1,6 +1,7 @@
 import datetime
 import sqlite3
 import random
+import re
 import threading
 import functools
 import time
@@ -307,6 +308,8 @@ class Database:
                     name TEXT UNIQUE NOT NULL,
                     other_death_chance INTEGER DEFAULT 8   -- % for quota not met, falls, ...
                 )''')
+            # What {map} becomes in the result texts, e.g. "the manor" (empty = the map's name)
+            self._ensure_columns(cursor, "cn_maps", {"place": "TEXT"})
             cursor.execute('''
                 CREATE TABLE IF NOT EXISTS cn_anomalies (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -476,6 +479,10 @@ class Database:
             for map_name, death_chance in config.CN_MAPS.items():
                 cursor.execute("INSERT OR IGNORE INTO cn_maps (name, other_death_chance) VALUES (?, ?)",
                                (map_name, death_chance))
+                # Starting value only: a place saved on the dashboard (even an empty one) is kept
+                if config.CN_MAP_PLACES.get(map_name):
+                    cursor.execute("UPDATE cn_maps SET place = ? WHERE name = ? AND place IS NULL",
+                                   (config.CN_MAP_PLACES[map_name], map_name))
             if is_empty("cn_messages"):
                 cursor.executemany("INSERT INTO cn_messages (map_id, outcome, message) VALUES (NULL, ?, ?)",
                                    SEED_CN_MESSAGES)
@@ -586,6 +593,8 @@ class Database:
                 cursor.execute("PRAGMA foreign_keys=OFF")
                 cursor.execute("UPDATE profiles SET name = ? WHERE name = ?", (new_name, stored))
                 cursor.execute("UPDATE inventory SET character_name = ? WHERE character_name = ?", (new_name, stored))
+                # Keep the Cryptic Notes history (exhaustion, death cooldown) with the character
+                cursor.execute("UPDATE cn_runs SET profile_name = ? WHERE profile_name = ?", (new_name, stored))
                 conn.commit()
                 cursor.execute("PRAGMA foreign_keys=ON")
                 return True, f"Profile renamed to {new_name}"
@@ -1206,8 +1215,8 @@ class Database:
 
     def get_cn_maps(self):
         with self._conn() as conn:
-            rows = conn.execute("SELECT id, name, other_death_chance FROM cn_maps ORDER BY id").fetchall()
-        return [{'id': r[0], 'name': r[1], 'other_death_chance': r[2]} for r in rows]
+            rows = conn.execute("SELECT id, name, other_death_chance, place FROM cn_maps ORDER BY id").fetchall()
+        return [{'id': r[0], 'name': r[1], 'other_death_chance': r[2], 'place': r[3] or ''} for r in rows]
 
     def find_cn_map(self, text):
         """By id (autocomplete value) or name, ignoring case."""
@@ -1218,11 +1227,25 @@ class Database:
         return None
 
     @_serialize_writes
-    def update_cn_map(self, map_id, other_death_chance):
+    def update_cn_map(self, map_id, other_death_chance, place=None):
+        """place None = leave it as it is; '' = use the map's name in the texts."""
         with self._conn() as conn:
             conn.execute("UPDATE cn_maps SET other_death_chance = ? WHERE id = ?",
                          (max(0, min(100, int(other_death_chance))), map_id))
+            if place is not None:
+                conn.execute("UPDATE cn_maps SET place = ? WHERE id = ?", (place.strip(), map_id))
             conn.commit()
+
+    @staticmethod
+    def fill_cn_text(text, values):
+        """Replace the {placeholders} of a result text. {map} is the map's place ("the manor"), and gets a
+        capital letter where it starts a sentence ("The manor's halls ...")."""
+        place = values.get('{map}', '')
+        if place:
+            text = re.sub(r'(^|[.!?]["\')]*\s+)\{map\}', lambda m: m.group(1) + place[:1].upper() + place[1:], text)
+        for key, value in values.items():
+            text = text.replace(key, value)
+        return text
 
     @staticmethod
     def _set_cn_spawns(cursor, kind, entry_id, map_ids):
@@ -1405,6 +1428,17 @@ class Database:
         return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1] if names else ""
 
     @_serialize_writes
+    def cn_cooldown_until(self, name):
+        """Unix time when this character may enter Cryptic Notes again after dying, or 0 if they may now."""
+        cooldown = int(config.CN_DEATH_COOLDOWN_HOURS * 3600)
+        if cooldown <= 0:
+            return 0
+        with self._conn() as conn:
+            row = conn.execute("SELECT MAX(created_at) FROM cn_runs WHERE LOWER(profile_name) = LOWER(?) "
+                               "AND outcome LIKE 'death%'", (name,)).fetchone()
+        until = (row[0] or 0) + cooldown
+        return until if until > time.time() else 0
+
     def run_cryptic_notes(self, name, cn_map, anomalies):
         """One character's Cryptic Notes run. Returns a result dict, or None if the profile doesn't exist.
 
@@ -1467,10 +1501,12 @@ class Database:
             text = row[0] if row else config.CN_OUTCOMES[outcome]
             # {anomaly} = the killer, or else the deadliest anomaly present; {anomalies} = all of them
             main_anomaly = killer or (anomalies[0] if anomalies else None)
-            for key, value in {'{character}': stored, '{map}': cn_map['name'], '{count}': str(len(items)),
-                               '{anomaly}': main_anomaly['name'] if main_anomaly else 'unknown anomaly',
-                               '{anomalies}': self._anomaly_names(anomalies) or 'unknown anomaly'}.items():
-                text = text.replace(key, value)
+            # {map} = the map's place in the story ("the manor"), {mapname} = its real name
+            text = self.fill_cn_text(text, {
+                '{character}': stored, '{map}': cn_map.get('place') or cn_map['name'],
+                '{mapname}': cn_map['name'], '{count}': str(len(items)),
+                '{anomaly}': main_anomaly['name'] if main_anomaly else 'unknown anomaly',
+                '{anomalies}': self._anomaly_names(anomalies) or 'unknown anomaly'})
 
             cursor.execute("INSERT INTO cn_runs (profile_name, map_id, outcome, created_at) VALUES (?, ?, ?, ?)",
                            (stored, cn_map['id'], outcome, now))
@@ -1487,6 +1523,9 @@ class Database:
             'reward': reward,
             'runs_this_hour': earlier_runs + 1,
             'exhausted': exhausted,
+            # Death cooldown: when this character may enter again (0 = right away)
+            'cooldown_until': now + int(config.CN_DEATH_COOLDOWN_HOURS * 3600)
+                              if outcome.startswith('death') and config.CN_DEATH_COOLDOWN_HOURS > 0 else 0,
         }
 
     @staticmethod

@@ -654,7 +654,7 @@ def cryptic_notes():
 @app.route('/cn/map/<int:map_id>', methods=['POST'])
 @login_required
 def cn_save_map(map_id):
-    db.update_cn_map(map_id, form_int('other_death_chance', 8))
+    db.update_cn_map(map_id, form_int('other_death_chance', 8), request.form.get('place'))
     flash('Map settings saved!', 'success')
     return _cn_back()
 

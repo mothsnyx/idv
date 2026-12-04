@@ -185,6 +185,12 @@ CN_MAPS = {
     "A Bringer of Doom": 8,
     "Phosphorescence Disease": 12,   # slightly more difficult
 }
+# What {map} becomes in the result texts ("in the manor"). Only the starting value: it's changed
+# on the dashboard (Cryptic Notes -> Maps). The map's real name is still used everywhere else.
+CN_MAP_PLACES = {
+    "A Bringer of Doom": "the manor",
+    "Phosphorescence Disease": "the mines",
+}
 
 # Classic tiers, from cheapest/most common to most expensive/rarest.
 # weight = how often the tier is picked. value = only a suggestion, pre-filled when an
@@ -207,14 +213,17 @@ CN_ANOMALY_COUNT_WEIGHTS = {1: 50, 2: 35, 3: 15}
 # How many classics a surviving character finds (1-9): weights, 5-6 most common
 CN_ITEM_COUNT_WEIGHTS = {1: 2, 2: 4, 3: 7, 4: 12, 5: 20, 6: 20, 7: 15, 8: 11, 9: 9}
 
-# Clues for surviving, by result (normal /match gives up to 12,000)
-CN_REWARDS = {"barely": 1000, "normal": 2000, "great": 3000}
+# Clues for surviving, by result, on top of the classics (0 = no survival bonus; the line is hidden then)
+CN_REWARDS = {"barely": 0, "normal": 0, "great": 0}
 
 # Exhaustion: from the 3rd run within an hour the player is warned;
 # from the 4th run on, the chance of dying from other causes goes up by this many %
 CN_EXHAUSTION_RUNS = 3
 CN_EXHAUSTION_WINDOW = 3600
 CN_EXHAUSTED_EXTRA_DEATH = 20
+
+# After dying, a character can't enter Cryptic Notes again for this many hours (0 = no cooldown)
+CN_DEATH_COOLDOWN_HOURS = 12
 
 # Groups: up to this many characters; invites expire after this many seconds
 CN_GROUP_MAX = 4
