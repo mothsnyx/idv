@@ -111,6 +111,32 @@
     </div>
 </div>
 
+<div class="card mb-4">
+    <div class="card-header" role="button" data-bs-toggle="collapse" data-bs-target="#bulkNothing">
+        <i class="bi bi-clipboard-plus"></i> Paste several "nothing found" outcomes at once <i class="bi bi-chevron-down small"></i>
+    </div>
+    <div class="collapse" id="bulkNothing">
+        <div class="card-body">
+            <form method="POST" action="{{ url_for('add_minigame_nothing_bulk', game=game) }}">
+                <label class="form-label fw-bold">Outcomes</label>
+                <textarea name="texts" class="form-control font-monospace" rows="10" required
+                          placeholder="The stench of decay fills the area, making your stomach twist.&#10;-# Roll above 12 to resist sickness, on a fail roll 1d10 for severity of nausea.&#10;&#10;The area seems to shift slightly in your peripheral vision.&#10;-# Roll above 7 to resist fear, on a fail roll 1d10 for increasing panic."></textarea>
+                <small class="text-muted d-block mb-3">Leave an <strong>empty line</strong> between outcomes. Lines right under each other (like a <code>-#</code> line) stay in the same outcome. Texts that already exist are skipped.</small>
+                <div class="row g-3 align-items-end">
+                    <div class="col-md-4">
+                        <label class="form-label fw-bold">Weight for all of them</label>
+                        <input type="number" name="weight" class="form-control" value="5" min="1" required>
+                        <small class="text-muted">Items default to 10, so 5 = half as common</small>
+                    </div>
+                    <div class="col-md-8 text-end">
+                        <button type="submit" class="btn btn-primary"><i class="bi bi-plus-circle"></i> Add All</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <div class="card">
     <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
         <span><i class="bi bi-list-ul"></i> Existing Outcomes</span>

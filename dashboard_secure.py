@@ -851,6 +851,35 @@ def add_minigame_item(game):
     return redirect(url_for('minigame', game=game))
 
 
+@app.route('/minigame/<game>/add-nothing-bulk', methods=['POST'])
+@login_required
+def add_minigame_nothing_bulk(game):
+    """Several 'nothing found' outcomes at once: one per paragraph, separated by an empty line."""
+    table = _loot_table(game)
+    weight = max(1, form_int('weight', 5))
+    text = (request.form.get('texts') or '').replace('\r\n', '\n')
+    blocks = [b.strip() for b in re.split(r'\n\s*\n', text) if b.strip()]
+    existing = {row[0] for row in query(f"SELECT message FROM {table} WHERE item_name IS NULL")}
+    added = skipped = 0
+    try:
+        for message in blocks:
+            if message in existing:
+                skipped += 1
+                continue
+            execute(f"INSERT INTO {table} (item_name, message, description, category, sell_value, weight, "
+                    f"difficulty, flee_message, fail_message) VALUES (NULL, ?, NULL, NULL, 0, ?, 10, NULL, NULL)",
+                    (message, weight))
+            existing.add(message)
+            added += 1
+        msg = f'{added} outcome(s) added!'
+        if skipped:
+            msg += f' {skipped} skipped (already there).'
+        flash(msg, 'success' if added else 'warning')
+    except Exception as e:
+        flash(f'Error after {added} added: {e}', 'danger')
+    return redirect(url_for('minigame', game=game))
+
+
 @app.route('/minigame/<game>/edit/<int:item_id>', methods=['POST'])
 @login_required
 def edit_minigame_item(game, item_id):
