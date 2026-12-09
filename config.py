@@ -193,13 +193,14 @@ CN_MAP_PLACES = {
 }
 
 # Classic tiers, from cheapest/most common to most expensive/rarest.
-# weight = how often the tier is picked. value = only a suggestion, pre-filled when an
+# weight = how often the tier is picked (out of the total of all four; EX 0.5 = about 1 in 35 surviving
+# runs finds at least one Exquisite, 4 was about 1 in 5). value = only a suggestion, pre-filled when an
 # imported line has no price; every classic's real sell value is set on the dashboard.
 CN_TIERS = {
     "B":  {"label": "B-Tier Classic",    "weight": 55, "value": 150,  "emoji": "<:btier:1575497460078608384>"},
     "A":  {"label": "A-Tier Classic",    "weight": 28, "value": 400,  "emoji": "<:atier:1575497461810724894>"},
     "S":  {"label": "S-Tier Classic",    "weight": 13, "value": 1000, "emoji": "<:stier:1575497458274930708>"},
-    "EX": {"label": "Exquisite Classic", "weight": 4,  "value": 3000, "emoji": "<:exquisite:1575497456408596610>"},
+    "EX": {"label": "Exquisite Classic", "weight": 0.5, "value": 3000, "emoji": "<:exquisite:1575497456408596610>"},
 }
 
 # Chance (%) that an anomaly kills you, by its danger level (1 = weak, 5 = deadliest).
