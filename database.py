@@ -1039,6 +1039,17 @@ class Database:
             return True, f"Some items not found: **{', '.join(not_found)}**", items_info, total_value
         return True, "Items valued successfully", items_info, total_value
 
+    def inventory_with_values(self, name):
+        """Whole inventory with sell values: [{'name', 'quantity', 'sell_value'}] (0 = not sellable).
+        None if the profile doesn't exist."""
+        with self._conn() as conn:
+            cursor = conn.cursor()
+            if not self._profile_name(cursor, name):
+                return None
+            items = self.get_inventory(name)
+            return [{'name': i['item_name'], 'quantity': i['quantity'],
+                     'sell_value': self._sell_value(cursor, i['item_name'])} for i in items]
+
     @_serialize_writes
     def sell_items(self, name, item_quantities):
         """Sell items for the main currency. Returns (success, message, items_sold, total_earned)."""

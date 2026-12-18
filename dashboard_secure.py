@@ -934,6 +934,33 @@ def delete_profile_dashboard(profile_id):
     return redirect(url_for('profiles'))
 
 
+@app.route('/profiles/owner/<int:profile_id>', methods=['POST'])
+@login_required
+def change_profile_owner(profile_id):
+    """Give a character to another Discord account (e.g. after a hacked account). Empty = no owner,
+    so the player can /claim it."""
+    rows = query("SELECT name, user_id FROM profiles WHERE id = ?", (profile_id,))
+    if not rows:
+        flash('Profile not found!', 'danger')
+        return redirect(url_for('profiles'))
+    name, old_owner = rows[0]
+    new_owner = re.sub(r'[<@!>\s]', '', request.form.get('user_id') or '')  # also accepts a pasted <@mention>
+    if new_owner and not re.fullmatch(r'\d{15,21}', new_owner):
+        flash('That is not a Discord user ID. It is a long number like 123456789012345678 '
+              '(right-click the member in Discord → Copy User ID).', 'danger')
+        return redirect(url_for('profiles'))
+    try:
+        execute("UPDATE profiles SET user_id = ? WHERE id = ?", (new_owner or None, profile_id))
+        if new_owner:
+            flash(f'"{name}" now belongs to Discord ID {new_owner}'
+                  + (f' (was {old_owner}).' if old_owner else '.'), 'success')
+        else:
+            flash(f'"{name}" has no owner now. The player can take it with /claim.', 'success')
+    except Exception as e:
+        flash(f'Error: {e}', 'danger')
+    return redirect(url_for('profiles'))
+
+
 # ==================== ROSTER ====================
 
 ROLE_SLUGS = {role.lower(): role for role in config.ROLES}  # /roster/hunter -> "Hunter"

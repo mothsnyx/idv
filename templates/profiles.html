@@ -40,6 +40,7 @@
                         {% for game, cfg in minigames.items() %}
                         <th class="sortable text-center" data-col="{{ 4 + loop.index }}" style="cursor:pointer;width:10%;">{{ cfg.label }} Lv <i class="bi bi-arrow-down-up text-muted small"></i></th>
                         {% endfor %}
+                        <th style="width:12%;">Owner (Discord ID)</th>
                         <th style="width:8%;">Actions</th>
                     </tr>
                 </thead>
@@ -56,7 +57,11 @@
                         {% for game in minigames %}
                         <td class="text-center"><span class="badge bg-secondary">{{ profile[game ~ '_level'] or 1 }}</span></td>
                         {% endfor %}
-                        <td>
+                        <td>{% if profile.user_id %}<small class="font-monospace">{{ profile.user_id }}</small>{% else %}<em class="text-muted small">no owner</em>{% endif %}</td>
+                        <td class="text-nowrap">
+                            <button class="btn btn-sm btn-outline-primary me-1" data-bs-toggle="modal" data-bs-target="#ownerModal{{ profile.id }}" title="Change owner">
+                                <i class="bi bi-person-gear"></i>
+                            </button>
                             <button class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" data-bs-target="#deleteModal{{ profile.id }}" title="Delete">
                                 <i class="bi bi-trash"></i>
                             </button>
@@ -75,6 +80,33 @@
         </div>
     </div>
 </div>
+
+<!-- Change Owner Modals -->
+{% for profile in profiles %}
+<div class="modal fade" id="ownerModal{{ profile.id }}" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title"><i class="bi bi-person-gear"></i> Owner of {{ profile.name }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="POST" action="{{ url_for('change_profile_owner', profile_id=profile.id) }}">
+                <div class="modal-body">
+                    <p class="small mb-2">Current owner: {% if profile.user_id %}<code>{{ profile.user_id }}</code>{% else %}<em class="text-muted">none</em>{% endif %}</p>
+                    <label class="form-label fw-bold">New owner's Discord user ID</label>
+                    <input type="text" name="user_id" class="form-control font-monospace" value="{{ profile.user_id or '' }}" placeholder="e.g. 123456789012345678">
+                    <small class="text-muted d-block mt-1">In Discord: right-click the member → <strong>Copy User ID</strong> (needs Developer Mode under Settings → Advanced).
+                        Leave empty to remove the owner, then the player can take it with <code>/claim</code>.</small>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary btn-sm"><i class="bi bi-check-circle"></i> Save</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endfor %}
 
 <!-- Delete Confirmation Modals -->
 {% for profile in profiles %}

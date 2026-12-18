@@ -1031,6 +1031,159 @@ async def sell_items(interaction: discord.Interaction, name: str, items: str):
     await interaction.response.send_message(embed=embed)
 
 
+def parse_keep_list(text):
+    """'Lantern, Medkit:2' -> ({'lantern': None, 'medkit': 2}, None); None = keep all of that item."""
+    keep = {}
+    for entry in (text or '').split(','):
+        entry = entry.strip()
+        if not entry:
+            continue
+        qty = None
+        if ':' in entry:
+            item_name, _, qty_text = entry.rpartition(':')
+            try:
+                qty = int(qty_text.strip())
+            except ValueError:
+                return None, f"Invalid number for **{item_name.strip()}**! Use e.g. `Medkit:2` to keep 2."
+            if qty < 1:
+                return None, f"The number to keep must be at least 1 for **{item_name.strip()}**!"
+            entry = item_name.strip()
+        if not entry:
+            return None, "An item name is missing in the keep list!"
+        key = entry.lower()
+        if key not in keep:
+            keep[key] = qty
+        elif keep[key] is None or qty is None:
+            keep[key] = None  # named once without a number = keep all
+        else:
+            keep[key] += qty
+    return keep, None
+
+
+def _qty_line(name, qty, extra=""):
+    return f"{name}{f' ×{qty}' if qty > 1 else ''}{extra}"
+
+
+class SellAllView(discord.ui.View):
+    def __init__(self, character_name, to_sell, user_id):
+        super().__init__(timeout=60)
+        self.character_name = character_name
+        self.to_sell = to_sell  # {item name: quantity}
+        self.user_id = user_id
+        self.message = None
+
+    async def interaction_check(self, interaction: discord.Interaction):
+        if interaction.user.id == self.user_id:
+            return True
+        await interaction.response.send_message(
+            embed=error_embed(f"Only the player of **{self.character_name}** can decide here!", "Not yours!"),
+            ephemeral=True)
+        return False
+
+    def _disable(self):
+        self.stop()
+        for item in self.children:
+            item.disabled = True
+
+    @discord.ui.button(label="Yes, sell it all", style=discord.ButtonStyle.danger)
+    async def confirm_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self._disable()
+        success, message, items_sold, total_earned = db.sell_items(self.character_name, self.to_sell)
+        if not success:
+            await interaction.response.edit_message(embed=error_embed(message), view=self)
+            return
+        lines = [_qty_line(i['name'], i['quantity'], f" · {i['total']:,}") for i in items_sold[:60]]
+        if len(items_sold) > 60:
+            lines.append(f"… and {len(items_sold) - 60} more")
+        embed = success_embed("Inventory sold!",
+                              f"**{self.character_name}** earned {amount_text('main', total_earned)}!",
+                              section("Sold", lines),
+                              _items_total_line({i['name']: i['quantity'] for i in items_sold}, "sold"))
+        if any(w in message.lower() for w in ("not found", "no value", "not enough")):
+            embed.set_footer(text=f"⚠️ Changed since the preview: {message}")
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    @discord.ui.button(label="Cancel", style=discord.ButtonStyle.secondary)
+    async def cancel_button(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self._disable()
+        embed = make_embed(EMOJI['error'], "Selling cancelled", f"Nothing was sold. **{self.character_name}** keeps everything.")
+        await interaction.response.edit_message(embed=embed, view=self)
+
+    async def on_timeout(self):
+        if self.message:
+            for item in self.children:
+                item.disabled = True
+            embed = make_embed(EMOJI['error'], "Selling cancelled", "No answer within a minute, so nothing was sold.")
+            try:
+                await self.message.edit(embed=embed, view=self)
+            except discord.HTTPException:
+                pass
+
+
+@bot.tree.command(name="sellall", description=f"Sell your whole inventory for {MAIN_NAME} (asks first)")
+@app_commands.describe(name="Character name",
+                       keep="Optional: items to keep, e.g. Lantern, Medkit:2  (no number = keep all of them)")
+async def sell_all(interaction: discord.Interaction, name: str, keep: str = None):
+    if not await require_owner(interaction, name):
+        return
+    keep_list, error = parse_keep_list(keep)
+    if error:
+        await interaction.response.send_message(embed=error_embed(error, "Invalid input!"), ephemeral=True)
+        return
+    inventory = db.inventory_with_values(name)
+    if inventory is None:
+        await interaction.response.send_message(embed=error_embed(f"Profile **{name}** not found!"))
+        return
+
+    to_sell, kept_lines, unsellable = {}, [], 0
+    total = 0
+    found_keys = set()
+    for item in inventory:
+        key = item['name'].strip().lower()
+        if item['sell_value'] <= 0:
+            unsellable += item['quantity']
+            continue
+        keep_qty = 0
+        if key in keep_list:
+            found_keys.add(key)
+            keep_qty = item['quantity'] if keep_list[key] is None else min(keep_list[key], item['quantity'])
+        if keep_qty:
+            kept_lines.append(_qty_line(item['name'], keep_qty))
+        sell_qty = item['quantity'] - keep_qty
+        if sell_qty > 0:
+            to_sell[item['name']] = sell_qty
+            total += sell_qty * item['sell_value']
+    # Keep-list entries that are unsellable anyway count as found too
+    found_keys |= {i['name'].strip().lower() for i in inventory if i['sell_value'] <= 0}
+    missing = [k for k in keep_list if k not in found_keys]
+
+    if not to_sell:
+        await interaction.response.send_message(embed=error_embed(
+            f"**{name}** has nothing to sell" + (" (everything left is on the keep list)." if kept_lines else ".")))
+        return
+
+    values = {i['name']: i['sell_value'] for i in inventory}
+    lines = [_qty_line(n, q, f" · {q * values[n]:,}") for n, q in list(to_sell.items())[:40]]
+    if len(to_sell) > 40:
+        lines.append(f"… and {len(to_sell) - 40} more")
+    blocks = [f"Sell **{name}**'s inventory for {amount_text('main', total)}?",
+              section("Will be sold", lines)]
+    if kept_lines:
+        blocks.append(section("Kept", kept_lines[:20]))
+    notes = []
+    if unsellable:
+        notes.append(f"{unsellable} item{'s' if unsellable != 1 else ''} without a sell value stay{'s' if unsellable == 1 else ''} too")
+    if missing:
+        notes.append(f"Not in the inventory: {', '.join(missing)}")
+    if notes:
+        blocks.append(small(" · ".join(notes)))
+    embed = make_embed(CURRENCIES['main']['emoji'], "Sell everything?", *blocks)
+    embed.set_footer(text="This can't be undone · cancels itself after 1 minute")
+    view = SellAllView(name, to_sell, interaction.user.id)
+    await interaction.response.send_message(embed=embed, view=view)
+    view.message = await interaction.original_response()
+
+
 # ==================== MINIGAMES ====================
 # One shared implementation; every entry in config.MINIGAMES becomes a command.
 
@@ -1228,7 +1381,8 @@ async def help_command(interaction: discord.Interaction):
             "`/additem` · `/removeitem` · Add or remove items",
             "`/use` · Use items",
             "`/giveitem` · Give items to another character",
-            f"`/value` · `/sell` · Check or sell items for {MAIN_NAME}"]),
+            f"`/value` · `/sell` · Check or sell items for {MAIN_NAME}",
+            "`/sellall` · Sell the whole inventory, with an optional keep list"]),
         section("Gameplay", [
             "`/match` · Play a match",
             "`/matchreward` · Rewards for escapes or eliminations",

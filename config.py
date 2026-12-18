@@ -122,7 +122,7 @@ CLOCK_TIMEZONES = {
     "US East (New York)": "America/New_York",
     "Chile (Santiago)": "America/Santiago",
     "Brazil (São Paulo)": "America/Sao_Paulo",
-    "UK (London)": "Europe/London",
+    "UK (London/Glasgow)": "Europe/London",
     "Europe (Berlin/Paris)": "Europe/Berlin",
     "Eastern Europe (Helsinki)": "Europe/Helsinki",
     "Russia (Moscow)": "Europe/Moscow",
